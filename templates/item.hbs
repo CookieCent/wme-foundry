@@ -1,0 +1,75 @@
+<div class="wme-sheet wme-item">
+  <header class="wme-head">
+    <img src="{{item.img}}" data-action="editImage" alt="" class="portrait small">
+    <input class="name" type="text" name="name" value="{{item.name}}">
+    <span class="small type">{{item.type}}</span>
+  </header>
+
+  <div class="grid">
+  {{#if isType.weapon}}
+    <label>Family <input type="text" name="system.family" value="{{system.family}}" placeholder="Swords, Polearms…"></label>
+    <label>Damage <span class="inline"><input type="number" name="system.dice" value="{{system.dice}}"><select name="system.die">{{selectOptions cfg.dice selected=system.die}}</select></span></label>
+    <label>Ability <select name="system.ability">{{selectOptions cfg.weaponAbility selected=system.ability}}</select></label>
+    <label>Damage type <select name="system.damageType">{{selectOptions cfg.damageTypes selected=system.damageType}}</select></label>
+    <label>Accuracy bonus <input type="number" name="system.accuracy" value="{{system.accuracy}}"></label>
+    <label>Damage bonus <input type="number" name="system.damageBonus" value="{{system.damageBonus}}"></label>
+    <label>Exertion (Quick) <input type="number" name="system.exertionQuick" value="{{system.exertionQuick}}"></label>
+    <label>Exertion (Full) <input type="number" name="system.exertionFull" value="{{system.exertionFull}}"></label>
+    <label>Range <input type="text" name="system.range" value="{{system.range}}"></label>
+    <label class="chk"><input type="checkbox" name="system.proficient" {{checked system.proficient}}> Proficient (+2)</label>
+    <label class="chk"><input type="checkbox" name="system.slow" {{checked system.slow}}> Slow (no Quick Attack)</label>
+  {{/if}}
+
+  {{#if isType.armour}}
+    <label>Kind <select name="system.kind">{{selectOptions cfg.armourTypes selected=system.kind}}</select></label>
+    <label>Armour <input type="number" name="system.armour" value="{{system.armour}}"></label>
+    <label>Evasion bonus <input type="number" name="system.evasion" value="{{system.evasion}}"></label>
+    <label>Parry bonus <input type="number" name="system.parry" value="{{system.parry}}"></label>
+    <label>STR requirement <input type="number" name="system.strReq" value="{{system.strReq}}"></label>
+    <label>Speed penalty (ft) <input type="number" name="system.speedPenalty" value="{{system.speedPenalty}}"></label>
+  {{/if}}
+
+  {{#if isType.focus}}
+    <label>Magic <select name="system.magic">{{selectOptions cfg.magic selected=system.magic}}</select></label>
+    <label>Accuracy bonus <input type="number" name="system.accuracy" value="{{system.accuracy}}"></label>
+    <label>Damage bonus (flat) <input type="number" name="system.damageBonus" value="{{system.damageBonus}}"></label>
+    <label>Max pool bonus <input type="number" name="system.poolBonus" value="{{system.poolBonus}}"></label>
+    <label class="chk"><input type="checkbox" name="system.unstableFlaw" {{checked system.unstableFlaw}}> Unstable flaw (natural 1 = +1 Exertion and backfire)</label>
+  {{/if}}
+
+  {{#if isType.ability}}
+    <label>Source <input type="text" name="system.source" value="{{system.source}}" placeholder="Wizard, Arcanist…"></label>
+    <label>Action <select name="system.action">{{selectOptions cfg.actionTypes selected=system.action}}</select></label>
+    <label>Exertion <input type="number" name="system.exertion" value="{{system.exertion}}"></label>
+    <label>Magic <select name="system.magic">{{selectOptions cfg.magic selected=system.magic}}</select></label>
+    <label>Resonance/Radiance cost <input type="number" name="system.cost" value="{{system.cost}}"></label>
+    <label>Roll <select name="system.roll">{{selectOptions cfg.rollTypes selected=system.roll}}</select></label>
+    <label>Attack ability <select name="system.ability">{{selectOptions abilityOpts selected=system.ability}}</select></label>
+    <label>Accuracy bonus <input type="number" name="system.accuracy" value="{{system.accuracy}}"></label>
+    <label class="chk"><input type="checkbox" name="system.proficient" {{checked system.proficient}}> Proficient (+2)</label>
+    <label>Save ability <select name="system.saveAbility">{{selectOptions cfg.abilities selected=system.saveAbility}}</select></label>
+    <label>DC (0 = sheet DC) <input type="number" name="system.dcOverride" value="{{system.dcOverride}}"></label>
+    <label>Damage formula <input type="text" name="system.damage" value="{{system.damage}}" placeholder="2d8 + @int"></label>
+    <label>Damage type <select name="system.damageType">{{selectOptions cfg.damageTypes selected=system.damageType}}</select></label>
+    <label>Uses <span class="inline"><input type="number" name="system.uses.value" value="{{system.uses.value}}"> / <input type="number" name="system.uses.max" value="{{system.uses.max}}"></span></label>
+  {{/if}}
+
+  {{#if isType.gear}}
+    <label>Quantity <input type="number" name="system.quantity" value="{{system.quantity}}"></label>
+    <label>Uses <span class="inline"><input type="number" name="system.uses.value" value="{{system.uses.value}}"> / <input type="number" name="system.uses.max" value="{{system.uses.max}}"></span></label>
+  {{/if}}
+
+  {{#unless isType.ability}}{{#unless isType.gear}}
+    <label>Durability <span class="inline"><input type="number" name="system.durability.value" value="{{system.durability.value}}"> / <input type="number" name="system.durability.max" value="{{system.durability.max}}"></span></label>
+    <label class="chk"><input type="checkbox" name="system.equipped" {{checked system.equipped}}> Equipped</label>
+    {{#unless isType.armour}}<label class="chk"><input type="checkbox" name="system.fragile" {{checked system.fragile}}> Fragile (losses cost 2)</label>{{/unless}}
+    <label>Traits <input type="text" name="system.traits" value="{{system.traits}}"></label>
+  {{/unless}}{{/unless}}
+  {{#unless isType.ability}}<label>Slots <input type="number" name="system.slots" value="{{system.slots}}"></label>{{/unless}}
+  </div>
+
+  <h3>Description</h3>
+  {{#if editable}}
+  <prose-mirror name="system.description" value="{{system.description}}" document-uuid="{{item.uuid}}" toggled>{{{enrichedDesc}}}</prose-mirror>
+  {{else}}<div>{{{enrichedDesc}}}</div>{{/if}}
+</div>

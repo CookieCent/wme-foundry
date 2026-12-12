@@ -1,0 +1,128 @@
+<div class="wme-sheet">
+  <header class="wme-head">
+    <img src="{{actor.img}}" data-action="editImage" alt="" class="portrait">
+    <div class="title">
+      <input class="name" type="text" name="name" value="{{actor.name}}" placeholder="Name">
+      <div class="row small">
+        <input type="text" name="system.race" value="{{system.race}}" placeholder="Race">
+        <input type="text" name="system.mainClass" value="{{system.mainClass}}" placeholder="Main class">
+        <input type="text" name="system.subclass" value="{{system.subclass}}" placeholder="Subclass">
+        <label>Level <input type="number" name="system.level" value="{{system.level}}"></label>
+      </div>
+    </div>
+  </header>
+
+  <section class="pools">
+    <div class="pool hp {{#if system.bloodied}}bloodied{{/if}}">
+      <label>HP</label>
+      <div><input type="number" name="system.hp.value" value="{{system.hp.value}}"> / {{system.hp.max}}</div>
+      <div class="small">Temp <input type="number" name="system.hp.temp" value="{{system.hp.temp}}"> · Bonus <input type="number" name="system.hp.bonus" value="{{system.hp.bonus}}"></div>
+      {{#if system.desperate}}<div class="tag bad">Desperate</div>{{else}}{{#if system.bloodied}}<div class="tag">Bloodied</div>{{/if}}{{/if}}
+    </div>
+    <div class="pool">
+      <label>Exertion</label>
+      <div><input type="number" name="system.exertion.value" value="{{system.exertion.value}}"> / {{system.exertion.max}}</div>
+      <div class="small">Recovery {{system.exertion.recovery}}/turn · Max bonus <input type="number" name="system.exertion.bonus" value="{{system.exertion.bonus}}"></div>
+    </div>
+    <div class="pool">
+      <label>Fatigue</label>
+      <div><input type="number" name="system.fatigue" value="{{system.fatigue}}" min="0" max="6"> / 6</div>
+      <div class="small">{{fatigueText}}</div>
+    </div>
+    <div class="pool">
+      <label>Resonance</label>
+      <div><input type="number" name="system.resonance.value" value="{{system.resonance.value}}"> / {{system.resonance.max}}</div>
+      <div class="small">Base <input type="number" name="system.resonance.base" value="{{system.resonance.base}}"></div>
+    </div>
+    <div class="pool">
+      <label>Radiance</label>
+      <div><input type="number" name="system.radiance.value" value="{{system.radiance.value}}"> / {{system.radiance.max}}</div>
+      <div class="small">Base <input type="number" name="system.radiance.base" value="{{system.radiance.base}}"></div>
+    </div>
+  </section>
+
+  <section class="defence">
+    <div><label>Evasion</label><b>{{system.evasion}}</b><input type="number" name="system.bonus.evasion" value="{{system.bonus.evasion}}" title="Evasion bonus"></div>
+    <div><label>Armour</label><b>{{system.armour}}</b><input type="number" name="system.bonus.armour" value="{{system.bonus.armour}}" title="Armour bonus"></div>
+    <div><label>Parry</label><b>+{{system.parry}}</b><input type="number" name="system.bonus.parry" value="{{system.bonus.parry}}" title="Parry bonus"></div>
+    <div><label>Speed</label><b>{{system.speed}} ft</b><input type="number" name="system.bonus.speed" value="{{system.bonus.speed}}" title="Speed bonus"></div>
+    <div><label>Accuracy ±</label><b>{{system.accuracyBonus}}</b><input type="number" name="system.bonus.accuracy" value="{{system.bonus.accuracy}}" title="Accuracy bonus"></div>
+    <div><label>DC</label><b>{{system.dc}}</b><span class="small">Search {{system.passiveSearch}}</span></div>
+  </section>
+
+  <section class="buttons">
+    <button type="button" data-action="boost">Boost <span class="small">(#{{system.boost.count}} today)</span></button>
+    <button type="button" data-action="exert">Spend Exertion</button>
+    <button type="button" data-action="test" data-kind="search">Search</button>
+    <button type="button" data-action="shortRest">Short rest</button>
+    <button type="button" data-action="longRest">Long rest</button>
+    {{#unless system.hp.value}}<button type="button" class="bad" data-action="deathSave">Death save ({{system.death.success}}✓ {{system.death.fail}}✗)</button>{{/unless}}
+    <label class="chk"><input type="checkbox" name="system.inspiration" {{checked system.inspiration}}> Inspiration</label>
+    <label>Fortune <input type="number" name="system.fortune" value="{{system.fortune}}"> / {{system.fortuneMax}}</label>
+  </section>
+
+  <div class="cols">
+    <section class="abilities">
+      <h3>Abilities</h3>
+      <table>
+        <tr><th></th><th>Score</th><th>Mod</th><th>Check</th><th>Save</th><th>Prof</th></tr>
+        {{#each abilities}}
+        <tr>
+          <td>{{label}}</td>
+          <td><input type="number" name="system.abilities.{{k}}.value" value="{{value}}"></td>
+          <td><b>{{mod}}</b></td>
+          <td><button type="button" data-action="test" data-kind="check" data-key="{{k}}">🎲</button></td>
+          <td><button type="button" data-action="test" data-kind="save" data-key="{{k}}">🛡</button></td>
+          <td><input type="checkbox" name="system.abilities.{{k}}.save" {{checked save}}></td>
+        </tr>
+        {{/each}}
+      </table>
+      <p class="small">Luck is its own modifier (−5 to +5).</p>
+    </section>
+
+    <section class="skills">
+      <h3>Skills</h3>
+      {{#each skills}}
+      <div class="skill">
+        <input type="checkbox" name="system.skills.{{k}}" {{checked prof}} title="Proficient (+2)">
+        <a data-action="test" data-kind="skill" data-key="{{k}}">{{label}}</a> <span class="small">{{ab}}</span>
+      </div>
+      {{/each}}
+    </section>
+  </div>
+
+  <div class="cols">
+    <section class="conditions">
+      <h3>Levelled conditions</h3>
+      {{#each levels}}
+      <div class="lvl {{#if value}}on{{/if}}" title="{{hint}}">
+        <span>{{label}}</span>
+        <button type="button" data-action="level" data-key="{{k}}" data-delta="-1">−</button>
+        <b>{{value}}</b>/{{cap}}
+        <button type="button" data-action="level" data-key="{{k}}" data-delta="1">+</button>
+      </div>
+      {{/each}}
+      <p class="small">Other conditions: use the token's status icons.</p>
+    </section>
+    <section class="meters">
+      <h3>Build-up meters</h3>
+      {{#each meters}}
+      <div class="lvl {{#if value}}on{{/if}}" title="{{fills}}">
+        <span>{{label}}</span>
+        <button type="button" data-action="meter" data-key="{{k}}" data-delta="-1">−</button>
+        <b>{{value}}</b>/{{max}}
+        <button type="button" data-action="meter" data-key="{{k}}" data-delta="1">+</button>
+      </div>
+      {{/each}}
+    </section>
+  </div>
+
+  {{> "systems/wme/templates/items.hbs"}}
+
+  <section class="notes">
+    <h3>Notes</h3>
+    {{#if editable}}
+    <prose-mirror name="system.notes" value="{{system.notes}}" document-uuid="{{actor.uuid}}" toggled>{{{enrichedNotes}}}</prose-mirror>
+    {{else}}<div>{{{enrichedNotes}}}</div>{{/if}}
+  </section>
+</div>

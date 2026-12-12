@@ -1,0 +1,46 @@
+<section class="items">
+  <h3>Weapons <button type="button" class="add" data-action="createItem" data-type="weapon">+</button></h3>
+  {{#each weapons}}
+  <div class="item" data-item-id="{{id}}">
+    <img src="{{img}}" alt=""><a class="nm" data-action="useItem">{{name}}</a>
+    <span class="small">{{system.dice}}{{system.die}} · Ex {{system.exertionQuick}}/{{system.exertionFull}} · Dur {{system.durability.value}}/{{system.durability.max}}{{#if system.traits}} · {{system.traits}}{{/if}}</span>
+    <span class="ctl"><a data-action="toggleEquip" title="Equip">{{#if system.equipped}}✔{{else}}○{{/if}}</a><a data-action="editItem">✎</a><a data-action="deleteItem">✕</a></span>
+  </div>
+  {{/each}}
+
+  <h3>Abilities and spells <button type="button" class="add" data-action="createItem" data-type="ability">+</button></h3>
+  {{#each abilitiesList}}
+  <div class="item" data-item-id="{{id}}">
+    <img src="{{img}}" alt=""><a class="nm" data-action="useItem">{{name}}</a>
+    <span class="small">{{system.action}} · Ex {{system.exertion}}{{#if system.cost}} · {{system.cost}} {{system.magic}}{{/if}}{{#if system.uses.max}} · uses {{system.uses.value}}/{{system.uses.max}}{{/if}}</span>
+    <span class="ctl"><a data-action="editItem">✎</a><a data-action="deleteItem">✕</a></span>
+  </div>
+  {{/each}}
+
+  <h3>Armour and shields <button type="button" class="add" data-action="createItem" data-type="armour">+</button></h3>
+  {{#each armours}}
+  <div class="item" data-item-id="{{id}}">
+    <img src="{{img}}" alt=""><a class="nm" data-action="editItem">{{name}}</a>
+    <span class="small">{{system.kind}} · Armour {{system.armour}}{{#if system.evasion}} · Ev +{{system.evasion}}{{/if}}{{#if system.parry}} · Parry +{{system.parry}}{{/if}} · Dur {{system.durability.value}}/{{system.durability.max}}</span>
+    <span class="ctl"><a data-action="toggleEquip" title="Equip">{{#if system.equipped}}✔{{else}}○{{/if}}</a><a data-action="editItem">✎</a><a data-action="deleteItem">✕</a></span>
+  </div>
+  {{/each}}
+
+  <h3>Foci <button type="button" class="add" data-action="createItem" data-type="focus">+</button></h3>
+  {{#each foci}}
+  <div class="item" data-item-id="{{id}}">
+    <img src="{{img}}" alt=""><a class="nm" data-action="editItem">{{name}}</a>
+    <span class="small">{{system.magic}}{{#if system.accuracy}} · Acc +{{system.accuracy}}{{/if}}{{#if system.poolBonus}} · Pool +{{system.poolBonus}}{{/if}}{{#if system.unstableFlaw}} · <b>Unstable flaw</b>{{/if}} · Dur {{system.durability.value}}/{{system.durability.max}}</span>
+    <span class="ctl"><a data-action="toggleEquip" title="Equip">{{#if system.equipped}}✔{{else}}○{{/if}}</a><a data-action="editItem">✎</a><a data-action="deleteItem">✕</a></span>
+  </div>
+  {{/each}}
+
+  <h3>Gear <button type="button" class="add" data-action="createItem" data-type="gear">+</button></h3>
+  {{#each gear}}
+  <div class="item" data-item-id="{{id}}">
+    <img src="{{img}}" alt=""><a class="nm" data-action="editItem">{{name}}</a>
+    <span class="small">×{{system.quantity}}{{#if system.uses.max}} · uses {{system.uses.value}}/{{system.uses.max}}{{/if}}</span>
+    <span class="ctl"><a data-action="editItem">✎</a><a data-action="deleteItem">✕</a></span>
+  </div>
+  {{/each}}
+</section>
