@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+"""Build JSON sources for the WME compendium packs from the compendium's WME data.
+
+Usage: build_packs.py <wme_data.json> <out_dir>
+Then compile with build/pack.mjs (Foundry CLI) into packs/.
+"""
+import hashlib, json, re, sys, os, shutil
+import markdown
+
+SRC, OUT = sys.argv[1], sys.argv[2]
+W = json.load(open(SRC))
+MOD = "wme-rules"
+shutil.rmtree(OUT, ignore_errors=True)
+
+def did(*parts):
+    h = hashlib.sha1("|".join(map(str, parts)).encode()).hexdigest()
+    alpha = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    n = int(h, 16); s = ""
+    while len(s) < 16: s += alpha[n % 62]; n //= 62
+    return s
+
+def md(t): return markdown.markdown(t or "", extensions=["tables"])
+def clean(s): return re.sub(r"\*+", "", s or "").strip()
+
+PACKS = {}
+def add(pack, doc): PACKS.setdefault(pack, []).append(doc)
+
+def folder(pack, name, parent=None, sort=0):
+    fid = did("folder", pack, name, parent)
+    add(pack, {"_id": fid, "_key": f"!folders!{fid}", "name": name, "type": "JournalEntry" if pack == "wme-rules-journal" else "Item",
+               "folder": parent, "sorting": "a", "sort": sort, "color": None, "flags": {}})
+    return fid
+
+def item(pack, name, type_, system, flags=None, img="icons/svg/book.svg", fold=None, sort=0, key=None):
+    iid = did("item", pack, key or name, type_)
+    doc = {"_id": iid, "_key": f"!items!{iid}", "name": name, "type": type_, "img": img, "system": system,
+           "effects": [], "folder": fold, "sort": sort, "flags": {MOD: flags} if flags else {}, "ownership": {"default": 0}}
+    add(pack, doc)
+    return doc
+
+DTYPES = {"force", "fire", "cold", "lightning", "radiant", "necrotic", "poison", "psychic", "acid", "thunder", "bludgeoning", "piercing", "slashing"}
+LETTER = {"S": "slashing", "P": "piercing", "B": "bludgeoning"}
+ABMAP = {"STR": "str", "DEX": "dex", "CON": "con", "END": "wis", "INT": "int", "LUK": "cha",
+         "Strength": "str", "Dexterity": "dex", "Constitution": "con", "Endurance": "wis", "Intelligence": "int", "Luck": "cha"}
+
+def part(n, d, types, bonus=""):
+    return {"number": n, "denomination": d, "bonus": bonus, "types": types,
+            "custom": {"enabled": False, "formula": ""}, "scaling": {"mode": "", "number": None, "formula": ""}}
+
+def activity(key, type_, name, activation, **extra):
+    aid = did("act", key, name, type_)
+    a = {"_id": aid, "type": type_, "name": name, "img": "", "sort": 0,
+         "activation": {"type": activation or "", "value": None, "condition": "", "override": False},
+         "consumption": {"targets": [], "scaling": {"allowed": False, "max": ""}, "spellSlot": True},
+         "description": {"chatFlavor": ""}}
+    a.update(extra)
+    return a
+
+def attack_block(kind, classification, ability=""):
+    return {"ability": ability, "bonus": "", "critical": {"threshold": None}, "flat": False,
+            "type": {"value": kind, "classification": classification}}
+
+def feat_system(desc_html, req, ftype="class", acts=None):
+    return {"description": {"value": desc_html, "chat": ""}, "requirements": req,
+            "type": {"value": ftype, "subtype": ""}, "activities": {a["_id"]: a for a in (acts or [])},
+            "uses": {"max": "", "spent": 0, "recovery": []}}
+
+ACTIVATION = {"Quick Action": "quick", "Full Action": "full", "Reaction": "reaction", "Free": "special"}
+
+def parse_parts(parts):
+    act, ex, res, rad, notes = None, 0, 0, 0, []
+    for p in parts:
+        c = clean(p)
+        if act is None:
+            for k, v in ACTIVATION.items():
+                if c.startswith(k): act = v; break
+        m = re.match(r"^(\d+) Exertion", c)
+        if m: ex = int(m.group(1))
+        m = re.match(r"^(\d+) Resonance", c)
+        if m: res = int(m.group(1))
+        m = re.match(r"^(\d+) Radiance", c)
+        if m: rad = int(m.group(1))
+    if any(clean(p).startswith("Passive") for p in parts) and act is None: act = None
+    return act, ex, res, rad
+
+def find_damage(txt):
+    t = clean(txt)
+    m = re.search(r"(\d+)d(\d+)\s*\+\s*(INT|STR|DEX)\s+(\w+) damage", t)
+    if m and m.group(4) in DTYPES: return part(int(m.group(1)), int(m.group(2)), [m.group(4)], "@mod")
+    m = re.search(r"(\d+)d(\d+)\s+(\w+) damage", t)
+    if m and m.group(3) in DTYPES: return part(int(m.group(1)), int(m.group(2)), [m.group(3)])
+    return None
+
+WEAPON_RX = re.compile(r"[Mm]ake (a|one|an) (basic )?(weapon|melee|ranged) attack|\bweapon attack\b|^Attack\b|[Mm]ake an attack|^Make a basic", re.M)
+
+def node_item(pack, key, name, parts, txt, req, fold, ftype="class", families=None, img="icons/svg/book.svg"):
+    act, ex, res, rad = parse_parts(parts or [])
+    t = clean(txt)
+    flags = {}
+    if ex: flags["exertion"] = ex
+    if res: flags["resonance"] = res
+    if rad: flags["radiance"] = rad
+    acts = []
+    if act is not None:
+        dmg = find_damage(t)
+        save = re.search(r"makes? an? (STR|DEX|CON|END|INT|LUK|Strength|Dexterity|Constitution|Endurance|Intelligence|Luck) sav", t)
+        if "spell attack" in t:
+            kind = "melee" if re.search(r"melee spell attack|touch", t) else "ranged"
+            acts.append(activity(key, "attack", "Cast", act, attack=attack_block(kind, "spell"),
+                                 damage={"critical": {"bonus": ""}, "includeBase": False, "parts": [dmg] if dmg else []}))
+        elif save:
+            half = bool(re.search(r"half (as much )?damage|half on a success|halves", t))
+            acts.append(activity(key, "save", "Use", act, save={"ability": [ABMAP[save.group(1)]], "dc": {"calculation": "spellcasting", "formula": ""}},
+                                 damage={"onSave": "half" if half else "none", "parts": [dmg] if dmg else []}))
+        else:
+            if WEAPON_RX.search(t):
+                extra = sum(int(x) for x in re.findall(r"\+(\d) (?:weapon )?damage dic?e", t))
+                pm = re.search(r"ignores? (\d) Armour", t)
+                flags["technique"] = {"weapon": True, "extraDice": extra, "pierce": int(pm.group(1)) if pm else 0, "families": families or []}
+            acts.append(activity(key, "utility", "Use", act))
+    sub = " · ".join(clean(p) for p in (parts or []))
+    desc = (f"<p><em>{sub}</em></p>" if sub else "") + md(txt)
+    return item(pack, name, "feat", feat_system(desc, req, ftype, acts), flags or None, img=img, fold=fold, key=key)
+
+# ---------------- Weapons and techniques ----------------
+TRAITS = {"Modest": (1, 2, 0), "Average": (1, 2, 0), "Forceful": (1, 2, 1), "Elegant": (1, 2, -1), "Super Heavy": (2, 4, 1),
+          "Exquisite": (2, 3, -1), "Massive": (3, 6, 2), "Masterwork": (2, 4, -1), "Heavy": (2, 4, 1), "Light": (1, 2, 0)}
+FAM_IMG = {"Swords": "icons/svg/sword.svg", "Bows": "icons/svg/target.svg", "Crossbows": "icons/svg/target.svg", "Firearms": "icons/svg/explosion.svg",
+           "Shields": "icons/svg/shield.svg", "Foci (Resonance and Radiance)": "icons/svg/aura.svg"}
+
+def table_rows(mdtext, first_header):
+    rows, on = [], False
+    for line in mdtext.splitlines():
+        if line.startswith(f"| {first_header} |"): on = True; continue
+        if on:
+            if line.startswith("| ---"): continue
+            if not line.startswith("|"): on = False; continue
+            rows.append([c.strip() for c in line.strip().strip("|").split(" | ")])
+    return rows
+
+wfold_root = folder("wme-items", "Weapons")
+tfold_root = folder("wme-skills", "Weapon techniques", sort=1)
+for fam in W["families"]:
+    name, text = fam["n"], fam["md"]
+    basic = re.search(r"\*\*Basic:\*\*\s*([^\n]*)", text)
+    qname, fname = "Quick attack", "Full attack"
+    if basic:
+        bits = [b.strip() for b in basic.group(1).split("·")]
+        if bits: qname = re.sub(r"\s*\(.*", "", bits[0]).strip()
+        if len(bits) > 1: fname = re.sub(r"\s*\(.*", "", bits[1]).strip()
+    img = FAM_IMG.get(name, "icons/svg/sword.svg")
+
+    if name.startswith("Foci"):
+        ff = folder("wme-items", "Foci")
+        for r in table_rows(text, "Focus"):
+            fname_, magic, hands, sig, draw = (r + [""] * 5)[:5]
+            flags = {"durability": {"value": 2, "max": 2}, "focus": magic}
+            if "Fragile" in draw: flags["fragile"] = True
+            item("wme-items", clean(fname_), "equipment", {"description": {"value": md(f"**{magic} focus** · {hands}\n\n{sig}\n\n*Drawback:* {draw}")},
+                 "type": {"value": "trinket", "baseItem": ""}, "quantity": 1, "equipped": False, "properties": []}, flags, img, ff)
+        continue
+    if name == "Shields":
+        sf = folder("wme-items", "Shields")
+        for r in table_rows(text, "Shield"):
+            sname, size, ev, parry, strq, spd, slots, sig = (r + [""] * 8)[:8]
+            evn = int(re.sub(r"[^\d]", "", ev) or 1)
+            item("wme-items", clean(sname), "equipment", {"description": {"value": md(f"**{size} shield** · Evasion {ev} · Parry {parry} · STR {strq} · Speed {spd} · {slots} slots\n\n{sig}")},
+                 "type": {"value": "shield", "baseItem": ""}, "armor": {"value": evn, "dex": None, "magicalBonus": None},
+                 "quantity": 1, "equipped": False, "properties": []}, {"durability": {"value": 3, "max": 3}, "parry": parry}, img, sf)
+    else:
+        wf = folder("wme-items", name, wfold_root)
+        ranged = name in ("Bows", "Crossbows", "Firearms")
+        for r in table_rows(text, "Weapon"):
+            wname, dmg, col3, sig, draw = (r + [""] * 5)[:5]
+            wname = clean(wname)
+            dm = re.search(r"d(\d+)", dmg); die = int(dm.group(1)) if dm else 6
+            trait = next((t for t in TRAITS if dmg.startswith(t)), "Average")
+            q, f, dmod = TRAITS[trait]
+            if "Exhausting" in draw: f += 1
+            tm = re.search(r"·\s*([SPB](?:/[SPB])*)\s*·?", dmg)
+            types = [LETTER[x] for x in (tm.group(1).split("/") if tm else ["B"])]
+            ab = "STR or DEX" if "STR or DEX" in dmg else ("DEX" if "DEX" in dmg else "STR")
+            props = []
+            if ab == "STR or DEX": props.append("fin")
+            hands = col3 if not ranged else ""
+            if hands.startswith("Two"): props.append("two")
+            if hands.startswith("One or two"): props.append("ver")
+            if "Reach" in sig or "Reach" in draw or name == "Polearms": props.append("rch")
+            if trait in ("Super Heavy", "Massive"): props.append("hvy")
+            rng = {"value": None, "long": None, "units": "ft", "reach": None}
+            if ranged:
+                rm = re.search(r"(\d+)\s*/\s*(\d+)", col3)
+                if rm: rng.update(value=int(rm.group(1)), long=int(rm.group(2)))
+            kind = "ranged" if ranged else "melee"
+            ability = "" if ab == "STR or DEX" else ABMAP[ab]
+            qa = activity(f"w:{name}:{wname}", "attack", qname, "quick", attack=attack_block(kind, "weapon", ability),
+                          damage={"critical": {"bonus": ""}, "includeBase": True, "parts": []})
+            fa = activity(f"w:{name}:{wname}", "attack", fname, "full", attack=attack_block(kind, "weapon", ability),
+                          damage={"critical": {"bonus": ""}, "includeBase": True, "parts": [part(1, die, types)]})
+            dur = max(1, 3 + dmod)
+            flags = {"family": name, "exertion": {qa["_id"]: q, fa["_id"]: f}, "durability": {"value": dur, "max": dur}}
+            if "Fragile" in draw: flags["fragile"] = True
+            desc = md(f"**{name}** · {dmg} · {col3}\n\n**Exertion** {q} / {f} · **Durability** {dur}\n\n{sig}\n\n*Drawback:* {draw}")
+            item("wme-items", wname, "weapon", {
+                "description": {"value": desc, "chat": ""}, "quantity": 1, "weight": {"value": 3, "units": "lb"},
+                "price": {"value": 0, "denomination": "gp"}, "equipped": False, "proficient": 1, "identified": True,
+                "type": {"value": "martialR" if ranged else "martialM", "baseItem": ""},
+                "damage": {"base": part(1, die, types)}, "properties": props, "range": rng,
+                "activities": {qa["_id"]: qa, fa["_id"]: fa}}, flags, img, wf, key=f"{name}:{wname}")
+
+    # techniques
+    tf = folder("wme-skills", name, tfold_root)
+    for r in table_rows(text, "Technique"):
+        tname, ttype, tex, eff = (r + [""] * 4)[:4]
+        tier = "Mastery" if "Mastery" in tname else "Starter" if "Starter" in tname else "Technique"
+        nm = re.sub(r"\s*\*\(.*?\)\*", "", tname).strip()
+        act = {"Quick": "quick", "Full": "full", "Reaction": "reaction"}.get(ttype.split()[0] if ttype else "", "quick")
+        exn = int(re.match(r"\d+", tex).group(0)) if re.match(r"\d+", tex) else 0
+        e = clean(eff)
+        flags = {"exertion": exn}
+        key = f"t:{name}:{nm}"
+        own = re.match(r"^d(\d+) \+ (STR|DEX)", e)
+        acts = []
+        if own:
+            acts.append(activity(key, "attack", nm, act, attack=attack_block("melee", "weapon", ABMAP[own.group(2)]),
+                                 damage={"critical": {"bonus": ""}, "includeBase": False, "parts": [part(1, int(own.group(1)), ["bludgeoning"], "@mod")]}))
+        else:
+            weaponish = not e.lower().startswith("no attack") and (re.search(rf"\bAttack\b|{re.escape(qname)}|{re.escape(fname)}", e) is not None)
+            if weaponish:
+                extra = (1 if fname in e else 0) + sum(int(x) for x in re.findall(r"\+(\d) (?:weapon )?damage dic?e", e))
+                pm = re.search(r"ignores? (\d) Armour", e)
+                flags["technique"] = {"weapon": True, "extraDice": extra, "pierce": int(pm.group(1)) if pm else 0, "families": [name]}
+            acts.append(activity(key, "utility", nm, act))
+        desc = md(f"*{name} {tier}* · {ttype} · Exertion {tex}\n\n{eff}")
+        item("wme-skills", nm, "feat", feat_system(desc, f"{name} ({tier})", "feat", acts), flags, img, tf, key=key)
+
+# ---------------- Universal actions ----------------
+af = folder("wme-skills", "Universal actions", sort=0)
+for a in W["actions"]:
+    exn = int(re.match(r"\d+", a["ex"]).group(0)) if re.match(r"\d+", a.get("ex", "")) else 0
+    act = {"Quick": "quick", "Full": "full"}.get(a["type"].split()[0], "special")
+    item("wme-skills", a["n"], "feat", feat_system(md(f"*{a['type']} · Exertion {a['ex']}*\n\n{a['e']}"), "Universal action", "feat",
+         [activity(f"u:{a['n']}", "utility", a["n"], act)]), {"exertion": exn} if exn else None, "icons/svg/combat.svg", af, key=f"u:{a['n']}")
+
+# ---------------- Classes ----------------
+TIERN = ["", "Tier I", "Tier II", "Tier III", "Tier IV"]
+CLASS_FAMS = {"warrior": ["Swords", "Axes", "Blunt weapons", "Polearms", "Fist weapons", "Shields"], "wizard": ["Staves", "Daggers"],
+              "priest": ["Blunt weapons", "Staves", "Shields", "Polearms"], "rogue": ["Daggers", "Swords", "Whips", "Fist weapons", "Crossbows", "Bows", "Firearms"],
+              "ranger": ["Bows", "Crossbows", "Firearms", "Daggers", "Polearms", "Axes", "Swords", "Whips"], "fighter": []}
+cfold = folder("wme-skills", "Classes", sort=2)
+for c in W["classes"]:
+    f = folder("wme-skills", c["n"], cfold)
+    if isinstance(c.get("extra"), dict) and c["extra"].get("n"):
+        item("wme-skills", c["extra"]["n"], "feat", feat_system(md(c["extra"].get("md", "")), f"{c['n']} core feature"), None, "icons/svg/aura.svg", f, key=f"core:{c['id']}")
+    for n in c["nodes"]:
+        if "parts" not in n: continue
+        node_item("wme-skills", f"c:{c['id']}:{n['n']}", n["n"], n["parts"], n.get("txt", ""), f"{c['n']} {TIERN[n.get('tier', 1)]}", f, families=CLASS_FAMS.get(c["id"]))
+    for a in c.get("ach", []):
+        desc = md(f"**Goal:** {a.get('goal','')}\n\n**Conditions:** {a.get('cond','')}\n\n**Unlocks:** {a.get('unlock','')}")
+        item("wme-skills", a["title"], "feat", feat_system(desc, f"{c['n']} achievement ({TIERN[a.get('tier',1)]})"), None, "icons/svg/upgrade.svg", f, key=f"ach:{c['id']}:{a['title']}")
+
+# shared nodes
+sh = folder("wme-skills", "Shared nodes", cfold)
+for nm, tr, eff in [("Weapon Training I", "Tier I", "Raise one weapon family from your class list to Proficient."),
+                    ("Weapon Training II", "Tier II", "Raise one weapon family to Advanced."),
+                    ("Weapon Training III", "Tier III", "Raise one weapon family to Mastery."),
+                    ("Attribute Development I", "Tier II", "+1 to one ability score."), ("Attribute Development II", "Tier II", "+1 to one ability score."),
+                    ("Attribute Development III", "Tier II", "+1 to one ability score."), ("Attribute Development IV", "Tier III", "+2 to one ability score.")]:
+    item("wme-skills", nm, "feat", feat_system(md(eff), f"Shared node ({tr})"), None, "icons/svg/upgrade.svg", sh, key=f"shared:{nm}")
+
+# ---------------- Subclasses ----------------
+STIER = ["", "Initiate", "Adept", "Master"]
+sfold = folder("wme-skills", "Subclasses", sort=3)
+for s in W["subs"]:
+    f = folder("wme-skills", s["n"], sfold)
+    over = md(f"**{s.get('rarity','')}** · Requires {s.get('req','')}\n\n{s.get('idea','')}\n\n**How to learn:** {s.get('learn','')}\n\n{s.get('intro','')}")
+    item("wme-skills", f"{s['n']} (subclass overview)", "feat", feat_system(over, f"Subclass: {s.get('req','')}", "class"), None, "icons/svg/book.svg", f, key=f"sub:{s['id']}")
+    for n in s.get("nodes", []):
+        if "parts" not in n: continue
+        node_item("wme-skills", f"s:{s['id']}:{n['n']}", n["n"], n["parts"], n.get("txt", ""), f"{s['n']} {STIER[min(3, n.get('tier', 1))]}", f)
+    for a in s.get("secrets", []):
+        desc = md(f"**How:** {a.get('how','')}\n\n**Gives:** {a.get('gives','')}")
+        item("wme-skills", a["title"], "feat", feat_system(desc, f"{s['n']} secret ({STIER[min(3, a.get('tier', 1))]})"), None, "icons/svg/mystery-man.svg", f, key=f"sec:{s['id']}:{a['title']}")
+
+# ---------------- Races ----------------
+rfold = folder("wme-skills", "Races", sort=4)
+for r in W["races"]:
+    f = folder("wme-skills", r["n"], rfold)
+    for ft in r.get("feats", []):
+        typ = ft.get("type", "Passive")
+        node_item("wme-skills", f"r:{r['id']}:{ft['n']}", ft["n"], [typ], ft.get("e", ""), f"{r['n']} trait", f, ftype="race")
+
+# ---------------- Armour and a class item ----------------
+arf = folder("wme-items", "Armour")
+for nm, t, a, strq in [("Light armour", "light", 1, 0), ("Medium armour", "medium", 2, 10), ("Heavy armour", "heavy", 3, 12), ("Full plate", "heavy", 4, 14)]:
+    item("wme-items", nm, "equipment", {"description": {"value": md(f"**Armour {a}** (reduces damage). STR {strq or '—'}.")},
+         "type": {"value": t, "baseItem": ""}, "armor": {"value": 10, "dex": None, "magicalBonus": None}, "strength": strq or None,
+         "quantity": 1, "equipped": False, "properties": ["stealthDisadvantage"] if a == 4 else []},
+         {"armour": a, "durability": {"value": 4 if a >= 3 else 3, "max": 4 if a >= 3 else 3}}, "icons/svg/shield.svg", arf, key=f"armour:{nm}")
+item("wme-items", "WME Adventurer (class)", "class", {"description": {"value": md("Give every character this class at **level 1** and keep it there. It keeps the dnd5e proficiency bonus at **+2**, which is WME's flat proficiency. Track the real WME classes with the skill feats.")},
+     "identifier": "wme-adventurer", "levels": 1, "hd": {"denomination": "d10", "spent": 0, "additional": ""}, "advancement": {}}, None, "icons/svg/mystery-man.svg", None, key="class:adventurer")
+
+# ---------------- Rules journal ----------------
+groups = {}
+for ch in W["chapters"]:
+    g, _, t = ch["title"].partition(": ")
+    groups.setdefault(g if t else "Rules", []).append((t or g, ch["body"]))
+for gi, (g, chs) in enumerate(groups.items()):
+    jid = did("journal", g)
+    pages = []
+    for pi, (t, body) in enumerate(chs):
+        pid = did("page", g, t)
+        pages.append({"_id": pid, "_key": f"!journal.pages!{jid}.{pid}", "name": t, "type": "text", "sort": pi * 100,
+                      "title": {"show": True, "level": 1}, "text": {"format": 1, "content": md(body)}, "flags": {}, "ownership": {"default": -1}})
+    add("wme-rules-journal", {"_id": jid, "_key": f"!journal!{jid}", "name": g, "pages": pages, "folder": None, "sort": gi * 100,
+                              "flags": {}, "ownership": {"default": 0}})
+
+for pack, docs in PACKS.items():
+    d = os.path.join(OUT, pack); os.makedirs(d, exist_ok=True)
+    for doc in docs:
+        json.dump(doc, open(os.path.join(d, f"{doc['_id']}.json"), "w"), ensure_ascii=False, indent=1)
+    kinds = {}
+    for doc in docs: kinds[doc.get("type", "journal")] = kinds.get(doc.get("type", "journal"), 0) + 1
+    print(pack, len(docs), kinds)

@@ -1,0 +1,22 @@
+/* Where Maps End rules for dnd5e */
+.wme-panel { margin: 4px 8px; padding: 6px 8px; border: 1px solid #7a5a2b; border-radius: 6px; background: rgba(122, 90, 43, 0.08); font-size: 13px; }
+.wme-panel .wme-row { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin: 2px 0; }
+.wme-panel details.wme-row { display: block; }
+.wme-panel details.wme-row > div, .wme-panel details.wme-row > p { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 4px 0; }
+.wme-panel summary { cursor: pointer; font-weight: bold; }
+.wme-panel a[data-wme] { display: inline-block; min-width: 16px; text-align: center; cursor: pointer; border-radius: 3px; background: rgba(0,0,0,.08); }
+.wme-panel a[data-wme]:hover { background: rgba(122, 90, 43, .35); }
+.wme-panel input[type=number] { width: 3.2em; height: 1.6em; text-align: center; }
+.wme-panel select { height: 1.7em; }
+.wme-panel button { width: auto; line-height: 1.4; padding: 0 8px; font-size: 12px; }
+.wme-pool b { margin-right: 2px; }
+.wme-lvl { padding: 1px 6px; border-radius: 10px; background: rgba(0,0,0,.06); white-space: nowrap; }
+.wme-lvl.on { background: rgba(170, 40, 30, .25); font-weight: bold; }
+.note { opacity: .7; font-size: .9em; }
+.wme-card header { font-weight: bold; border-bottom: 1px solid #7a5a2b; margin-bottom: 4px; }
+.wme-card button, .wme-btn { margin-top: 4px; }
+.wme-dialog { display: flex; flex-direction: column; gap: 6px; }
+.wme-dialog label { display: flex; gap: 6px; align-items: center; }
+fieldset.wme-item { border: 1px solid #7a5a2b; border-radius: 6px; margin: 6px 0; }
+fieldset.wme-item legend { font-weight: bold; }
+fieldset.wme-item .form-group { display: flex; gap: 6px; align-items: center; }

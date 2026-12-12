@@ -1,0 +1,15 @@
+{
+  "DND5E.AbilityWis": "Endurance",
+  "DND5E.AbilityWisAbbr": "end",
+  "DND5E.AbilityCha": "Luck",
+  "DND5E.AbilityChaAbbr": "luk",
+  "DND5E.ArmorClass": "Evasion",
+  "DND5E.AC": "EV",
+  "DND5E.ConExhaustion": "Fatigue",
+  "DND5E.Exhaustion": "Fatigue",
+  "DND5E.SkillMed": "Medicine",
+  "DND5E.SkillAni": "Animal Handling",
+  "WME.Exertion": "Exertion",
+  "WME.Resonance": "Resonance",
+  "WME.Radiance": "Radiance"
+}

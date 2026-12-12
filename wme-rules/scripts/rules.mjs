@@ -1,0 +1,274 @@
+// Core WME mechanics on top of dnd5e actors.
+import { MOD, AB, maxExertion, recovery, boostFormula, LEVELLED, METERS, FATIGUE, LEVEL_ICON } from "./config.mjs";
+
+const { DialogV2 } = foundry.applications.api;
+export const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
+export const setting = k => game.settings.get(MOD, k);
+const isPC = a => a?.type === "character";
+const flag = (a, k, d) => a.getFlag(MOD, k) ?? d;
+
+export async function card(actor, title, body, rolls = []) {
+  return ChatMessage.create({
+    speaker: ChatMessage.getSpeaker({ actor }),
+    content: `<div class="wme-card"><header>${esc(title)}</header>${body}</div>`,
+    rolls
+  });
+}
+
+/* ---------- Derived data (runs after dnd5e's own) ---------- */
+
+export function deriveWME(actor) {
+  if (!["character", "npc"].includes(actor.type)) return;
+  const s = actor.system;
+  const st = actor.statuses ?? new Set();
+  const cond = flag(actor, "cond", {});
+  const lvl = k => Number(cond[k] ?? 0);
+  const fat = Number(s.attributes?.exhaustion ?? 0);
+  const shaken = Math.max(lvl("shaken"), lvl("frightened"));
+  const W = actor.wme = { cond, fatigue: fat, shaken };
+
+  // Armour (damage reduction)
+  let armour = 0;
+  if (isPC(actor) || flag(actor, "armour", null) === null) {
+    for (const i of actor.items) {
+      if (i.type !== "equipment" || !i.system.equipped) continue;
+      const t = i.system.type?.value;
+      if (!["light", "medium", "heavy"].includes(t)) continue;
+      const d = i.getFlag(MOD, "durability");
+      if (d && d.max > 0 && d.value <= 0) continue; // broken armour gives nothing
+      armour = Math.max(armour, Number(i.getFlag(MOD, "armour") ?? { light: 1, medium: 2, heavy: 3 }[t]));
+    }
+  }
+  armour += Number(flag(actor, "armour", 0)) + Number(flag(actor, "armourBonus", 0));
+  armour = armour - lvl("exposed") + (st.has("wmefrozen") ? 2 : 0);
+  W.armour = Math.max(0, armour);
+
+  // Evasion = AC
+  const ac = s.attributes?.ac;
+  if (ac && Number.isFinite(ac.value)) ac.value -= lvl("exposed") + (fat >= 2 ? 1 : 0);
+
+  // Accuracy and save penalties
+  const accPen = shaken + (fat >= 2 ? 1 : 0);
+  if (s.bonuses) {
+    const add = (o, k, n) => { if (o && n) o[k] = `${o[k] || ""} - ${n}`; };
+    for (const t of ["mwak", "rwak", "msak", "rsak"]) add(s.bonuses[t], "attack", accPen);
+    add(s.bonuses.abilities, "save", shaken);
+  }
+
+  // Speed: −5 ft from Fatigue 1 (dnd5e's own exhaustion reduction is turned off)
+  const mv = s.attributes?.movement;
+  if (mv && fat >= 1 && Number.isFinite(mv.walk)) mv.walk = Math.max(0, mv.walk - 5);
+
+  // Exertion pool (characters: resources.primary)
+  const con = s.abilities?.con?.value ?? 10, end = s.abilities?.[AB.end]?.value ?? 10;
+  if (isPC(actor) && s.resources?.primary) {
+    const p = s.resources.primary;
+    p.max = Math.max(1, maxExertion(con) - fat + Number(flag(actor, "exertionBonus", 0)));
+    p.label = "Exertion";
+    let rec = recovery(end);
+    if (fat >= 3) rec = Math.floor(rec / 2);
+    if (st.has("encumbered") || st.has("heavilyEncumbered")) rec -= 1;
+    W.recovery = Math.max(0, rec);
+    W.exertion = p;
+    if (s.resources.secondary && !s.resources.secondary.label) s.resources.secondary.label = "Resonance";
+    if (s.resources.tertiary && !s.resources.tertiary.label) s.resources.tertiary.label = "Radiance";
+  } else {
+    const e = flag(actor, "exertion", { value: 0, max: 0, recovery: 0 });
+    W.exertion = { value: e.value ?? 0, max: e.max ?? 0 };
+    W.recovery = e.recovery ?? 0;
+  }
+
+  // HP = 10 + CON × 2
+  if (isPC(actor) && setting("autoHP") && s.attributes?.hp) {
+    const hp = s.attributes.hp;
+    hp.max = 10 + con * 2 + Number(flag(actor, "hpBonus", 0));
+    hp.value = Math.min(hp.value, hp.max);
+    if (hp.max) hp.pct = Math.clamp(Math.round((hp.value / hp.max) * 100), 0, 100);
+  }
+
+  // Build-up thresholds
+  const rank = flag(actor, "rank", "normal"), threat = Number(flag(actor, "threat", 1));
+  const rankAdd = rank === "elite" ? 2 : rank === "boss" ? 2 * threat : 0;
+  const meters = flag(actor, "meters", {});
+  W.meters = {};
+  for (const [k, m] of Object.entries(METERS)) {
+    const mod = m.type === "physical" ? s.abilities?.con?.mod ?? 0 : s.abilities?.int?.mod ?? 0;
+    const cur = meters[k] ?? {};
+    W.meters[k] = { value: cur.value ?? 0, last: cur.last ?? -1, bumps: cur.bumps ?? 0, max: Math.max(1, 5 + mod + rankAdd + 2 * (cur.bumps ?? 0)) };
+  }
+}
+
+/* ---------- Exertion ---------- */
+
+async function setExertion(actor, value) {
+  if (isPC(actor)) return actor.update({ "system.resources.primary.value": Math.max(0, value) });
+  return actor.setFlag(MOD, "exertion.value", Math.max(0, value));
+}
+
+export async function spendExertion(actor, cost, { action = true, label = "" } = {}) {
+  const W = actor.wme; if (!W) return;
+  if (action && actor.statuses.has("wmeadrenaline")) cost = 0;
+  else if (action) cost += Number(W.cond.winded ?? 0);
+  if (!cost) return;
+  const max = W.exertion.max || 0;
+  let value = (W.exertion.value || 0) + cost;
+  if (max > 0 && value > max) {
+    value -= max;
+    const fat = Math.min(6, W.fatigue + 1);
+    await actor.update({ "system.attributes.exhaustion": fat });
+    await setExertion(actor, value);
+    await card(actor, "Over the limit!", `<p class="bad">${esc(label || "That")} pushed Exertion past ${max}.</p>
+      <p>Fatigue → <b>${fat}</b> (${FATIGUE[fat]}). Exertion carries over: <b>${value}</b>.</p>
+      <p><b>Your turn ends, and no Reaction until your next turn.</b></p>`);
+    if (fat >= 6) await actor.toggleStatusEffect("unconscious", { active: true });
+  } else await setExertion(actor, value);
+}
+
+export async function askExertion(actor) {
+  const v = await DialogV2.prompt({
+    window: { title: "Spend Exertion" },
+    content: `<div class="wme-dialog"><label>Exertion <input type="number" name="n" value="1" autofocus></label>
+      <label><input type="checkbox" name="act" checked> Counts as an action (Winded / Adrenaline apply)</label></div>`,
+    ok: { label: "Spend", callback: (e, b) => ({ n: Number(b.form.elements.n.value) || 0, act: b.form.elements.act.checked }) },
+    rejectClose: false
+  });
+  if (v) await spendExertion(actor, v.n, { action: v.act, label: "Action" });
+}
+
+export async function boost(actor) {
+  const n = Number(flag(actor, "boostCount", 0));
+  const formula = boostFormula(n);
+  const roll = await new Roll(formula).evaluate();
+  await actor.setFlag(MOD, "boostCount", n + 1);
+  await actor.setFlag(MOD, "boosted", true);
+  await actor.toggleStatusEffect("wmeboosted", { active: true });
+  await card(actor, `Boost #${n + 1} today`, `<p>+1 Quick Action this turn. Exertion <b>${roll.total}</b> (${formula}).</p><p class="note">No Exertion recovery at the start of your next turn.</p>`, [roll]);
+  await spendExertion(actor, roll.total, { action: false, label: "Boost" });
+}
+
+/* ---------- Levelled conditions and meters ---------- */
+
+export async function setLevel(actor, key, level) {
+  level = Math.clamp(level, 0, LEVELLED[key].cap);
+  await actor.setFlag(MOD, `cond.${key}`, level);
+  const icon = LEVEL_ICON[key];
+  if (icon && (level > 0) !== actor.statuses.has(icon)) await actor.toggleStatusEffect(icon, { active: level > 0 });
+}
+
+export async function addBuildup(actor, key, amount) {
+  const m = actor.wme.meters[key];
+  const round = game.combat?.round ?? 0;
+  const value = Math.max(0, m.value + amount);
+  if (amount > 0 && value >= m.max) {
+    const bumps = m.bumps + (flag(actor, "rank", "normal") !== "normal" ? 1 : 0);
+    await actor.setFlag(MOD, `meters.${key}`, { value: 0, last: round, bumps });
+    await card(actor, `${METERS[key].label} meter fills!`, `<p class="bad">${METERS[key].fills}</p>`);
+    if (key === "frost") await actor.toggleStatusEffect("wmefrozen", { active: true });
+    if (key === "toxin") await actor.toggleStatusEffect("poisoned", { active: true });
+    if (key === "slumber") await actor.toggleStatusEffect("sleeping", { active: true });
+    if (key === "dread") await setLevel(actor, "frightened", 3);
+    if (key === "hemorrhage") {
+      const r = await new Roll("2d6").evaluate();
+      await loseHP(actor, r.total);
+      await setLevel(actor, "bleeding", Number(actor.wme.cond.bleeding ?? 0) + 2);
+      await card(actor, "Hemorrhage", `<p>${r.total} damage (ignores Armour), Bleeding +2.</p>`, [r]);
+    }
+  } else await actor.setFlag(MOD, `meters.${key}`, { value, last: amount > 0 ? round : m.last, bumps: m.bumps });
+}
+
+async function loseHP(actor, n) {
+  const hp = actor.system.attributes.hp;
+  const temp = Math.max(0, (hp.temp || 0) - n);
+  const rest = Math.max(0, n - (hp.temp || 0));
+  await actor.update({ "system.attributes.hp.temp": temp, "system.attributes.hp.value": Math.max(0, hp.value - rest) });
+}
+
+/* ---------- Armour against incoming damage (dnd5e.preCalculateDamage) ---------- */
+
+const NOT_DAMAGE = new Set(["healing", "temphp", "maximum"]);
+export function armourHook(actor, damages, options) {
+  if (!setting("armour") || !actor.wme) return;
+  const parts = damages.filter(d => !NOT_DAMAGE.has(d.type) && d.value > 0);
+  if (!parts.length) return;
+  const total = parts.reduce((s, d) => s + d.value, 0);
+  const pierce = Number(options?.originatingMessage?.getFlag?.(MOD, "pierce") ?? 0);
+  let armour = Math.max(0, actor.wme.armour - pierce);
+  if (parts.every(d => d.type === "force")) armour = Math.floor(armour / 2);
+  if (options?.originatingMessage?.getFlag?.(MOD, "ignoreArmour")) armour = 0;
+  let left = Math.min(armour, total - 1); // a hit always deals at least 1
+  for (const d of parts.sort((a, b) => b.value - a.value)) {
+    const cut = Math.min(d.value, left); d.value -= cut; left -= cut;
+    if (left <= 0) break;
+  }
+}
+
+/* ---------- Turn automation ---------- */
+
+export async function turnStart(actor) {
+  const W = actor.wme; if (!W) return;
+  const lines = [], rolls = [];
+  if (flag(actor, "boosted", false)) {
+    lines.push("Boosted last turn: no Exertion recovery.");
+    await actor.setFlag(MOD, "boosted", false);
+  } else if (W.exertion.value > 0 && W.recovery) {
+    const v = Math.max(0, W.exertion.value - W.recovery);
+    await setExertion(actor, v);
+    lines.push(`Exertion −${W.recovery} → ${v}.`);
+  }
+  for (const s of ["wmeboosted", "wmeadrenaline"]) if (actor.statuses.has(s)) await actor.toggleStatusEffect(s, { active: false });
+  const bleed = Number(W.cond.bleeding ?? 0), burn = Number(W.cond.burning ?? 0);
+  if (bleed) { await loseHP(actor, bleed); lines.push(`<span class="bad">Bleeding ${bleed}: −${bleed} HP (no Armour).</span>`); }
+  if (burn) {
+    const r = await new Roll(`${burn}d4`).evaluate(); rolls.push(r);
+    const dmg = Math.max(1, r.total - W.armour);
+    await loseHP(actor, dmg);
+    lines.push(`<span class="bad">Burning ${burn}: ${r.total} fire − ${W.armour} Armour = ${dmg}.</span>`);
+  }
+  if (lines.length) await card(actor, "Start of turn", `<p>${lines.join("<br>")}</p>`, rolls);
+}
+
+export async function turnEnd(actor) {
+  const cond = actor.wme?.cond ?? {};
+  for (const [k, c] of Object.entries(LEVELLED)) if (c.decay && cond[k] > 0) await setLevel(actor, k, cond[k] - 1);
+}
+
+export async function roundEnd(actor, round) {
+  if (!actor.wme) return;
+  for (const [k, m] of Object.entries(actor.wme.meters)) {
+    if (m.value > 0 && m.last < round) await actor.setFlag(MOD, `meters.${k}.value`, m.value - 1);
+  }
+}
+
+/* ---------- Rests (dnd5e.restCompleted) ---------- */
+
+export async function onRest(actor, result, config) {
+  if (!actor.wme) return;
+  const long = config?.type === "long" || result?.longRest;
+  await setExertion(actor, 0);
+  const upd = {};
+  const res = actor.system.resources?.secondary;
+  if (!long && res?.max) upd["system.resources.secondary.value"] = Math.min(res.max, res.value + Math.max(1, actor.system.abilities.int.mod));
+  if (long) {
+    await actor.setFlag(MOD, "boostCount", 0);
+    await actor.setFlag(MOD, "boosted", false);
+    if (res?.max) upd["system.resources.secondary.value"] = res.max;
+    const rad = actor.system.resources?.tertiary;
+    if (rad?.max) upd["system.resources.tertiary.value"] = rad.max;
+  }
+  if (Object.keys(upd).length) await actor.update(upd);
+  await card(actor, long ? "Long rest (WME)" : "Short rest (WME)",
+    `<p>Exertion cleared.${long ? " Boost count reset, Resonance/Radiance refilled." : res?.max ? " Resonance + INT mod." : ""}</p>`);
+}
+
+/* ---------- Setup an actor for WME ---------- */
+
+export function setupData(actor) {
+  const d = { "system.attributes.ac.calc": "wme" };
+  if (actor.type === "character") Object.assign(d, {
+    "system.attributes.spellcasting": "int",
+    "system.resources.primary.label": "Exertion", "system.resources.primary.sr": false, "system.resources.primary.lr": false,
+    "system.resources.secondary.label": "Resonance", "system.resources.secondary.lr": true,
+    "system.resources.tertiary.label": "Radiance", "system.resources.tertiary.lr": true
+  });
+  return d;
+}
