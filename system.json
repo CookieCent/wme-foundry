@@ -70,6 +70,6 @@
   "initiative": "1d20 + @abilities.dex.mod",
   "background": "",
   "url": "https://github.com/CookieCent/wme-foundry",
-  "manifest": "https://github.com/CookieCent/wme-foundry/releases/latest/download/system.json",
-  "download": "https://github.com/CookieCent/wme-foundry/releases/download/v0.1.0/wme.zip"
+  "manifest": "https://raw.githubusercontent.com/CookieCent/wme-foundry/main/system.json",
+  "download": "https://raw.githubusercontent.com/CookieCent/wme-foundry/main/dist/wme-0.1.0.zip"
 }

@@ -2,7 +2,7 @@
 
 ## Install
 Manifest URL (Foundry → Game Systems → Install System → Manifest URL):
-`https://github.com/CookieCent/wme-foundry/releases/latest/download/system.json`
+`https://raw.githubusercontent.com/CookieCent/wme-foundry/main/system.json`
 
 Or by hand:
 1. Unzip so the folder is `Data/systems/wme/` (it must contain `system.json`).
