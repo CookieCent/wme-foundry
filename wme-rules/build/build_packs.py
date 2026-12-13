@@ -489,6 +489,27 @@ RELIC_RULES = ("**Relic rules (WME):** bonded to one bearer; anyone else takes �
                "A smith can't repair it: it regains 1 Durability per kill. Growth: killing blows +1, a boss +3.")
 SLEEP = ("**Durability:** it can't be destroyed. At 0 it goes to sleep: it shrinks back into its raw object and loses its traits, signature and stage abilities "
          "until it wakes (growth is kept). Use the WME box below to track Durability.")
+EYE_PLAYER = """*Relic · bearer: Naziron*
+
+A bent staff of dark, warm wood that looks like it was cut too young. It was a disc in the labyrinth until you touched it. Sometimes you think you hear it ticking.
+
+Works as a quarterstaff (Average d6 · B, Defensive, Low Lethality) and as a Resonance catalyst. Durability 4.
+
+**Signature, Foresight:** once per fight, when initiative is rolled, point at one enemy: the DM tells you what it means to do on its first turn.
+
+**Conductive:** +1 Accuracy on the first Resonance ability through it each turn.
+
+**Flaw, Unstable Heart:** any natural 1 through it gives +1 Exertion and a backfire, even if you paid to be safe.
+
+**Flaw, Slow Hand:** the first Resonance ability you cast through it each fight costs +1 Exertion.
+
+*It's changing. The more you use it, the more it becomes. The DM tracks how.*"""
+HEART_PLAYER = """A fist-sized stone, warm as a body. Hold it still and you feel it beat, once, slow.
+
+*Relic, raw and unbonded.* Hold it through a flash and pass the check (INT or END, DC 12) to bond it; it reshapes into a weapon you already fight with."""
+MOUTH_PLAYER = """A bronze fang longer than a forearm, still sharp. It smells of old coin, and animals won't come near it.
+
+*Relic, raw and unbonded.* Hold it through a flash and pass the check (INT or END, DC 12) to bond it; it reshapes into a weapon you already fight with."""
 qs = next(d for d in PACKS["wme-items"] if d.get("name") == "Quarterstaff" and d.get("type") == "weapon")
 eye = json.loads(json.dumps(qs))
 eye_sys = eye["system"]
@@ -496,6 +517,9 @@ eye_sys["description"]["value"] = md("*Relic · the Eye of the Dragon Gate · be
     "**Signature, Foresight:** once per fight, when initiative is rolled, point at one enemy: the DM tells you what it means to do on its first turn. Stage II: twice per fight. Stage III: also ask \"where will it go?\"\n\n"
     + rtxt("eye.md") + "\n\n" + SLEEP + "\n\n" + RELIC_RULES + "\n\n" + rtxt("flashes.md"))
 eye_sys["equipped"] = False
+# Player view: dnd5e shows players the "unidentified" description while the item is unidentified; the GM sees everything.
+eye_sys["identified"] = False
+eye_sys["unidentified"] = {"name": "The Waiting Hour", "description": md(EYE_PLAYER + "\n\n" + SLEEP + "\n\n" + RELIC_RULES)}
 fore = activity("relic:eye:foresight", "utility", "Foresight", "special")
 eye_sys["activities"][fore["_id"]] = fore
 eflags = dict(eye.get("flags", {}).get(MOD, {}))
@@ -503,17 +527,18 @@ eflags.update({"durability": {"value": 4, "max": 4}, "focus": "Resonance", "unst
                "relic": {"key": "eye", "stage": 0, "growth": {"arcane": 0, "martial": 0}, "bearer": "Naziron"}})
 item("wme-items", "The Waiting Hour", "weapon", eye_sys, eflags, core("icons/weapons/staves/staff-simple-knotted"), relf, sort=1, key="relic:eye")
 
-def raw_key(name, keyname, img, txt, sort):
+def raw_key(name, keyname, img, txt, sort, pname, ptxt):
     body = md(f"*Relic · the {keyname} of the Dragon Gate · raw, unbonded*\n\n"
               "It does nothing while carried. To bond it, the bearer holds it through one flash and passes the check (INT or END, DC 12); "
               "then it reshapes into a weapon that bearer already fights with. Make that weapon by dragging the matching WME weapon onto the bearer, "
               "renaming it, and pasting this description in.\n\n" + txt + "\n\n" + SLEEP + "\n\n" + RELIC_RULES + "\n\n" + rtxt("together.md"))
     item("wme-items", name, "loot", {"description": {"value": body, "chat": ""}, "quantity": 1, "weight": {"value": 1, "units": "lb"},
-         "price": {"value": 0, "denomination": "gp"}, "identified": True, "properties": [], "type": {"value": "treasure", "subtype": ""}},
+         "price": {"value": 0, "denomination": "gp"}, "identified": False, "unidentified": {"name": pname, "description": md(ptxt)},
+         "properties": [], "type": {"value": "treasure", "subtype": ""}},
          {"relic": {"key": keyname.lower(), "stage": 0, "growth": {}, "bearer": ""}}, core(img), relf, sort=sort, key=f"relic:{keyname}")
 
-raw_key("The Ember Hour (warm stone)", "Heart", "icons/commodities/gems/pearl-fire-swirl", rtxt("heart.md"), 2)
-raw_key("The Devouring Hour (bronze fang)", "Mouth", "icons/creatures/abilities/fang-tooth-blood-red", rtxt("mouth.md"), 3)
+raw_key("The Ember Hour (warm stone)", "Heart", "icons/commodities/gems/pearl-fire-swirl", rtxt("heart.md"), 2, "Warm stone", HEART_PLAYER)
+raw_key("The Devouring Hour (bronze fang)", "Mouth", "icons/creatures/abilities/fang-tooth-blood-red", rtxt("mouth.md"), 3, "Bronze fang", MOUTH_PLAYER)
 
 BLANK = """*Relic sheet: copy this item, rename it, and fill it in.*
 
@@ -548,6 +573,8 @@ BLANK = """*Relic sheet: copy this item, rename it, and fill it in.*
 **Narrative drawback:** …
 
 **Echo:** what it leaves on the world around it.
+
+*Player view: the players only see the item's* Unidentified Description *while the item is unidentified (wand icon off). Put what the bearer knows there; keep this full sheet for yourself.*
 
 """
 item("wme-items", "Relic sheet (blank)", "equipment", {"description": {"value": md(BLANK + SLEEP + "\n\n" + RELIC_RULES), "chat": ""}, "quantity": 1,

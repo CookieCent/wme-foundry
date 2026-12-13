@@ -97,6 +97,15 @@ Hooks.on("preCreateActor", (actor, data) => {
 
 Hooks.on("renderActorSheetV2", injectActorPanel);
 Hooks.on("renderActorDirectory", addImportButton);
+
+// Relics: only the GM can identify one. Until then players see the Unidentified Description (the player view).
+Hooks.on("preUpdateItem", (item, changed) => {
+  if (game.user.isGM || !item.flags?.[MOD]?.relic) return;
+  if (foundry.utils.hasProperty(changed, "system.identified")) {
+    ui.notifications.warn("Only the DM can reveal a relic.");
+    return false;
+  }
+});
 Hooks.once("ready", () => { const m = game.modules.get(MOD); if (m) m.api = { importDialog }; });
 Hooks.on("renderItemSheetV2", injectItemFields);
 
