@@ -1,4 +1,4 @@
-// Where Maps End rules for the dnd5e system (Foundry VTT v14, dnd5e 6.x).
+// Where Maps End rules for the dnd5e system (Foundry VTT v13, dnd5e 5.x).
 import { MOD, STATUSES, status } from "./config.mjs";
 import { deriveWME, armourHook, turnStart, turnEnd, roundEnd, onRest, setupData } from "./rules.mjs";
 import { patchActivities, onAttackRoll, markDurability } from "./techniques.mjs";

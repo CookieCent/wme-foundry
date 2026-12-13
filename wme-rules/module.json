@@ -2,21 +2,86 @@
   "id": "wme-rules",
   "title": "Where Maps End: Rules for D&D 5e",
   "description": "Runs the Where Maps End rules on top of the dnd5e system: Exertion, Evasion, Armour, Fatigue, Boost, levelled conditions, build-up meters, Resonance/Radiance casting, and techniques that roll your equipped weapon's damage. Includes compendiums of weapons, armour, skills and rules.",
-  "version": "0.2.0",
-  "authors": [{ "name": "Ben" }],
-  "compatibility": { "minimum": "14", "verified": "14.371" },
-  "relationships": {
-    "systems": [{ "id": "dnd5e", "type": "system", "compatibility": { "minimum": "6.0.0" } }]
-  },
-  "esmodules": ["scripts/main.mjs"],
-  "styles": ["styles/wme.css"],
-  "languages": [{ "lang": "en", "name": "English", "path": "lang/en.json" }],
-  "packs": [
-    { "name": "wme-items", "label": "WME Weapons & Armour", "path": "packs/wme-items", "type": "Item", "system": "dnd5e", "ownership": { "PLAYER": "OBSERVER", "ASSISTANT": "OWNER" } },
-    { "name": "wme-skills", "label": "WME Skills, Techniques & Traits", "path": "packs/wme-skills", "type": "Item", "system": "dnd5e", "ownership": { "PLAYER": "OBSERVER", "ASSISTANT": "OWNER" } },
-    { "name": "wme-rules-journal", "label": "WME Rules", "path": "packs/wme-rules-journal", "type": "JournalEntry", "ownership": { "PLAYER": "OBSERVER", "ASSISTANT": "OWNER" } }
+  "version": "0.3.0",
+  "authors": [
+    {
+      "name": "Ben"
+    }
   ],
-  "packFolders": [{ "name": "Where Maps End", "sorting": "m", "packs": ["wme-items", "wme-skills", "wme-rules-journal"] }],
+  "compatibility": {
+    "minimum": "13",
+    "verified": "13.346"
+  },
+  "relationships": {
+    "systems": [
+      {
+        "id": "dnd5e",
+        "type": "system",
+        "compatibility": {
+          "minimum": "5.0.0",
+          "verified": "5.1.0"
+        }
+      }
+    ]
+  },
+  "esmodules": [
+    "scripts/main.mjs"
+  ],
+  "styles": [
+    "styles/wme.css"
+  ],
+  "languages": [
+    {
+      "lang": "en",
+      "name": "English",
+      "path": "lang/en.json"
+    }
+  ],
+  "packs": [
+    {
+      "name": "wme-items",
+      "label": "WME Weapons & Armour",
+      "path": "packs/wme-items",
+      "type": "Item",
+      "system": "dnd5e",
+      "ownership": {
+        "PLAYER": "OBSERVER",
+        "ASSISTANT": "OWNER"
+      }
+    },
+    {
+      "name": "wme-skills",
+      "label": "WME Skills, Techniques & Traits",
+      "path": "packs/wme-skills",
+      "type": "Item",
+      "system": "dnd5e",
+      "ownership": {
+        "PLAYER": "OBSERVER",
+        "ASSISTANT": "OWNER"
+      }
+    },
+    {
+      "name": "wme-rules-journal",
+      "label": "WME Rules",
+      "path": "packs/wme-rules-journal",
+      "type": "JournalEntry",
+      "ownership": {
+        "PLAYER": "OBSERVER",
+        "ASSISTANT": "OWNER"
+      }
+    }
+  ],
+  "packFolders": [
+    {
+      "name": "Where Maps End",
+      "sorting": "m",
+      "packs": [
+        "wme-items",
+        "wme-skills",
+        "wme-rules-journal"
+      ]
+    }
+  ],
   "url": "https://github.com/CookieCent/wme-foundry",
   "manifest": "https://raw.githubusercontent.com/CookieCent/wme-foundry/main/wme-rules/module.json",
   "download": "https://raw.githubusercontent.com/CookieCent/wme-foundry/main/dist/wme-rules.zip"

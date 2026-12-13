@@ -1,6 +1,6 @@
 # Where Maps End: Rules for D&D 5e
 
-Foundry VTT v14 module for the **dnd5e** system (6.x). It runs Where Maps End on top of the dnd5e sheets, dice and chat cards, so other dnd5e modules (Dice So Nice, Midi-free automation helpers, token HUDs and so on) keep working.
+Foundry VTT v13 module for the **dnd5e** system (5.x; tested target 5.1.0 on core 13.346). It runs Where Maps End on top of the dnd5e sheets, dice and chat cards, so other dnd5e modules (Dice So Nice, Midi-free automation helpers, token HUDs and so on) keep working.
 
 **Manifest:** `https://raw.githubusercontent.com/CookieCent/wme-foundry/main/wme-rules/module.json`
 

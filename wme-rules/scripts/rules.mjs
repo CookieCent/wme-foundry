@@ -2,7 +2,8 @@
 import { MOD, AB, maxExertion, recovery, boostFormula, LEVELLED, METERS, FATIGUE, LEVEL_ICON } from "./config.mjs";
 
 const { DialogV2 } = foundry.applications.api;
-export const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
+const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" };
+export const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ESC[c]);
 export const setting = k => game.settings.get(MOD, k);
 const isPC = a => a?.type === "character";
 const flag = (a, k, d) => a.getFlag(MOD, k) ?? d;
