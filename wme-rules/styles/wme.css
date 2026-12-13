@@ -52,3 +52,4 @@
 fieldset.wme-item { border: 1px solid #7a5a2b; border-radius: 6px; margin: 6px 0; }
 fieldset.wme-item legend { font-weight: bold; }
 fieldset.wme-item .form-group { display: flex; gap: 6px; align-items: center; }
+button.wme-import { flex: 1 0 100%; margin-top: 4px; }

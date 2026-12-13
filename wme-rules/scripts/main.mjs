@@ -3,6 +3,7 @@ import { MOD, STATUSES, status } from "./config.mjs";
 import { deriveWME, armourHook, turnStart, turnEnd, roundEnd, onRest, setupData } from "./rules.mjs";
 import { patchActivities, onAttackRoll, markDurability } from "./techniques.mjs";
 import { injectActorPanel, injectItemFields } from "./ui.mjs";
+import { addImportButton, importDialog } from "./importer.mjs";
 
 const gm = () => game.users.activeGM === game.user;
 
@@ -94,6 +95,8 @@ Hooks.on("preCreateActor", (actor, data) => {
 });
 
 Hooks.on("renderActorSheetV2", injectActorPanel);
+Hooks.on("renderActorDirectory", addImportButton);
+Hooks.once("ready", () => { const m = game.modules.get(MOD); if (m) m.api = { importDialog }; });
 Hooks.on("renderItemSheetV2", injectItemFields);
 
 // Meters reset when a combat ends
