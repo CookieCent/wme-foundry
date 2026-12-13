@@ -1,9 +1,16 @@
 // WME panel injected into dnd5e actor sheets, and WME fields on item sheets.
-import { MOD, LEVELLED, METERS, FATIGUE } from "./config.mjs";
+import { MOD, LEVELLED, METERS, FATIGUE, boostFormula } from "./config.mjs";
 import { boost, askExertion, setLevel, addBuildup, setupData, esc } from "./rules.mjs";
 import { markDurability } from "./techniques.mjs";
 
 const num = v => Number(v) || 0;
+
+const tile = (label, value, { key, d = true, sub = "", cls = "", title = "" } = {}) => `
+  <div class="wme-tile ${cls}" ${title ? `title="${title}"` : ""}>
+    <span class="wme-label">${label}</span>
+    <span class="wme-value">${d && key ? `<a class="wme-step" ${key} data-d="-1" aria-label="Lower">−</a>` : ""}<b>${value}</b>${d && key ? `<a class="wme-step" ${key} data-d="1" aria-label="Raise">+</a>` : ""}</span>
+    ${sub ? `<span class="wme-subtext">${sub}</span>` : ""}
+  </div>`;
 
 export function injectActorPanel(app, html) {
   const actor = app.document;
@@ -14,38 +21,53 @@ export function injectActorPanel(app, html) {
   const W = actor.wme, f = actor.flags[MOD] ?? {};
   const pc = actor.type === "character";
   const res = actor.system.resources ?? {};
-  const pools = pc ? `
-    <span class="wme-pool"><b>Exertion</b> <a data-wme="ex" data-d="-1">−</a> ${W.exertion.value ?? 0}/${W.exertion.max} <a data-wme="ex" data-d="1">+</a> <span class="note">rec ${W.recovery}</span></span>
-    <span class="wme-pool"><b>Resonance</b> <a data-wme="pool" data-k="secondary" data-d="-1">−</a> ${res.secondary?.value ?? 0}/${res.secondary?.max ?? 0} <a data-wme="pool" data-k="secondary" data-d="1">+</a></span>
-    <span class="wme-pool"><b>Radiance</b> <a data-wme="pool" data-k="tertiary" data-d="-1">−</a> ${res.tertiary?.value ?? 0}/${res.tertiary?.max ?? 0} <a data-wme="pool" data-k="tertiary" data-d="1">+</a></span>`
-    : `<span class="wme-pool"><b>Exertion</b> <input type="number" data-wme-flag="exertion.value" value="${W.exertion.value}"> / <input type="number" data-wme-flag="exertion.max" value="${W.exertion.max}"></span>
-       <span class="wme-pool"><b>Rank</b> <select data-wme-flag="rank">${["normal", "elite", "boss"].map(r => `<option ${f.rank === r ? "selected" : ""}>${r}</option>`).join("")}</select>
-       Threat <input type="number" data-wme-flag="threat" value="${f.threat ?? 1}"></span>`;
+  const L = W.luck ?? 0;
+  const boosts = num(f.boostCount);
+  const exPct = W.exertion.max ? Math.min(100, Math.round((num(W.exertion.value) / W.exertion.max) * 100)) : 0;
+
+  const tiles = pc ? [
+    tile("Exertion", `${W.exertion.value ?? 0}<small>/${W.exertion.max}</small>`, { key: 'data-wme="ex"', sub: `<span class="wme-bar"><i style="width:${exPct}%"></i></span>recovers ${W.recovery}/turn`, cls: exPct >= 100 ? "danger" : "" }),
+    tile("Resonance", `${res.secondary?.value ?? 0}<small>/${res.secondary?.max ?? 0}</small>`, { key: 'data-wme="pool" data-k="secondary"' }),
+    tile("Radiance", `${res.tertiary?.value ?? 0}<small>/${res.tertiary?.max ?? 0}</small>`, { key: 'data-wme="pool" data-k="tertiary"' }),
+    tile("Armour", W.armour, { key: 'data-wme="armour"', sub: "reduces each hit", title: "Raise or lower the Armour bonus" }),
+    tile("Luck", `${L > 0 ? "+" : ""}${L}`, { key: 'data-wme="luck"', sub: L > 0 ? `${L} Fortune / rest` : L < 0 ? `${-L} Misfortune / rest` : "no rerolls" }),
+    tile("Fatigue", W.fatigue, { d: false, sub: FATIGUE[W.fatigue] ?? "", cls: W.fatigue >= 3 ? "danger" : "" })
+  ].join("") : `
+    <div class="wme-tile"><span class="wme-label">Exertion</span><span class="wme-value"><input type="number" data-wme-flag="exertion.value" value="${W.exertion.value}"><small>/</small><input type="number" data-wme-flag="exertion.max" value="${W.exertion.max}"></span></div>
+    <div class="wme-tile"><span class="wme-label">Armour</span><span class="wme-value"><input type="number" data-wme-flag="armour" value="${num(f.armour)}"></span><span class="wme-subtext">total ${W.armour}</span></div>
+    <div class="wme-tile"><span class="wme-label">Rank</span><span class="wme-value"><select data-wme-flag="rank">${["normal", "elite", "boss"].map(r => `<option ${f.rank === r ? "selected" : ""}>${r}</option>`).join("")}</select></span></div>
+    <div class="wme-tile"><span class="wme-label">Threat</span><span class="wme-value"><input type="number" data-wme-flag="threat" value="${f.threat ?? 1}"></span></div>
+    ${tile("Fatigue", W.fatigue, { d: false, sub: FATIGUE[W.fatigue] ?? "" })}`;
+
   const levels = Object.entries(LEVELLED).map(([k, c]) => {
     const v = num(W.cond[k]);
-    return `<span class="wme-lvl ${v ? "on" : ""}" title="${c.hint}">${c.label} <a data-wme="lvl" data-k="${k}" data-d="-1">−</a>${v}<a data-wme="lvl" data-k="${k}" data-d="1">+</a></span>`;
+    return `<span class="wme-chip ${v ? "on" : ""}" title="${c.hint}">${c.label}<a class="wme-step" data-wme="lvl" data-k="${k}" data-d="-1">−</a><b>${v}</b><a class="wme-step" data-wme="lvl" data-k="${k}" data-d="1">+</a></span>`;
   }).join("");
   const meters = Object.entries(METERS).map(([k, m]) => {
     const v = W.meters[k];
-    return `<span class="wme-lvl ${v.value ? "on" : ""}" title="${m.fills}">${m.label} <a data-wme="meter" data-k="${k}" data-d="-1">−</a>${v.value}/${v.max}<a data-wme="meter" data-k="${k}" data-d="1">+</a></span>`;
+    return `<span class="wme-chip ${v.value ? "on" : ""}" title="${m.fills}">${m.label}<a class="wme-step" data-wme="meter" data-k="${k}" data-d="-1">−</a><b>${v.value}/${v.max}</b><a class="wme-step" data-wme="meter" data-k="${k}" data-d="1">+</a></span>`;
   }).join("");
+  const active = Object.values(W.cond).some(v => v > 0) || Object.values(W.meters).some(m => m.value);
   const setupNeeded = actor.system.attributes?.ac?.calc !== "wme";
+
   const div = document.createElement("section");
   div.className = "wme-panel";
   div.innerHTML = `
-    <div class="wme-row">
-      ${pools}
-      <span class="wme-pool"><b>Armour</b> ${W.armour} <input type="number" title="${pc ? "Armour bonus" : "Armour"}" data-wme-flag="${pc ? "armourBonus" : "armour"}" value="${num(pc ? f.armourBonus : f.armour)}"></span>
-      <span class="wme-pool" title="${FATIGUE[W.fatigue]}"><b>Fatigue</b> ${W.fatigue}</span>
-      ${pc ? `<button type="button" data-wme="boost">Boost (#${num(f.boostCount)})</button>` : ""}
-      <button type="button" data-wme="spend">Spend Exertion</button>
-      ${setupNeeded ? `<button type="button" class="bad" data-wme="setup" title="Evasion formula, spellcasting INT, resource labels">Apply WME setup</button>` : ""}
-    </div>
-    <details class="wme-row" ${Object.values(W.cond).some(v => v > 0) || Object.values(W.meters).some(m => m.value) ? "open" : ""}>
-      <summary>Conditions and build-up</summary>
-      <div class="wme-row">${levels}</div><div class="wme-row">${meters}</div>
+    <header class="wme-head">
+      <span class="wme-title">Where Maps End</span>
+      <span class="wme-actions">
+        ${setupNeeded ? `<button type="button" class="wme-btn warn" data-wme="setup" title="Evasion formula, spellcasting INT, resource labels"><i class="fa-solid fa-wrench"></i> Apply WME setup</button>` : ""}
+        <button type="button" class="wme-btn" data-wme="spend" title="Spend Exertion for something not on the sheet"><i class="fa-solid fa-droplet"></i> Spend</button>
+        ${pc ? `<button type="button" class="wme-btn boost" data-wme="boost" title="+1 Quick Action this turn. Costs ${boostFormula(boosts)} Exertion and skips your next recovery."><i class="fa-solid fa-bolt"></i> Boost <span class="wme-badge">${boostFormula(boosts)}</span></button>` : ""}
+      </span>
+    </header>
+    <div class="wme-tiles">${tiles}</div>
+    <details class="wme-conds" ${active ? "open" : ""}>
+      <summary><i class="fa-solid fa-heart-crack"></i> Conditions and build-up${active ? ` <span class="wme-badge">active</span>` : ""}</summary>
+      <div class="wme-chips">${levels}</div>
+      <div class="wme-chips">${meters}</div>
     </details>`;
-  const host = root.querySelector(".window-content") ?? root;
+  const host = root.querySelector(".tab-body") ?? root.querySelector(".sheet-body") ?? root.querySelector(".window-content") ?? root;
   host.prepend(div);
 
   div.addEventListener("click", async ev => {
@@ -57,6 +79,8 @@ export function injectActorPanel(app, html) {
       case "pool": {
         const p = res[k]; return actor.update({ [`system.resources.${k}.value`]: Math.clamp(num(p?.value) + d, 0, num(p?.max) || 99) });
       }
+      case "armour": return actor.setFlag(MOD, "armourBonus", num(f.armourBonus) + d);
+      case "luck": return actor.setFlag(MOD, "luck", Math.clamp(L + d, -5, 5));
       case "lvl": return setLevel(actor, k, num(W.cond[k]) + d);
       case "meter": return addBuildup(actor, k, d);
       case "boost": return boost(actor);

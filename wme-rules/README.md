@@ -20,3 +20,7 @@ Foundry VTT v13 module for the **dnd5e** system (5.x; tested target 5.1.0 on cor
 - **WME Rules**: the rulebook as journals.
 
 Rebuild the packs: `python3 build/build_packs.py build/wme_data.json <out>`, then compile with `@foundryvtt/foundryvtt-cli`.
+
+## Credits
+
+Skill, technique and weapon icons from [game-icons.net](https://game-icons.net) by Lorc, Delapouite and other contributors, licensed CC BY 3.0.

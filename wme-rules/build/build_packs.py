@@ -31,7 +31,79 @@ def folder(pack, name, parent=None, sort=0):
                "folder": parent, "sorting": "a", "sort": sort, "color": None, "flags": {}})
     return fid
 
+# ---------------- Skill icons (game-icons.net, CC BY 3.0; same set as the Elarion Compendium) ----------------
+ICONS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "skill_icons.json")))
+ICON_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "icons", "skills")
+shutil.rmtree(ICON_DIR, ignore_errors=True); os.makedirs(ICON_DIR, exist_ok=True)
+ICCOL = {"warrior": "#d0573f", "fighter": "#e0922a", "ranger": "#6fae5a", "rogue": "#a277cc", "wizard": "#5a8ee0", "priest": "#d9b53a"}
+BRASS = "#c9a227"
+SUBCLS = {}
+for _s in W.get("subs", []):
+    _m = re.search(r"(Warrior|Fighter|Ranger|Rogue|Wizard|Priest)", str(_s.get("req", "")))
+    SUBCLS[_s["id"]] = _m.group(1).lower() if _m else None
+BY_TAIL = {}
+for _k in ICONS["node"]:
+    _p = _k.split(":")
+    BY_TAIL.setdefault(":".join(_p[1:]), []).append(_k)
+    BY_TAIL.setdefault("*" + _p[-1], []).append(_k)
+
+def icon_for(key):
+    if not key or ":" not in key: return None
+    kind, rest = key.split(":", 1)
+    owner, _, name = rest.partition(":")
+    if kind == "shared": cands = ["h:" + rest]
+    elif kind == "sub": cands = ["s:" + rest]
+    else: cands = BY_TAIL.get(rest, []) or ([] if kind in ("r", "u") else BY_TAIL.get("*" + name, []))
+    for k in cands:
+        gid = ICONS["node"].get(k)
+        if not gid or gid not in ICONS["path"]: continue
+        o = k.split(":")[1] if k.count(":") else ""
+        col = BRASS if k.startswith("h:") else ICCOL.get(o) or ICCOL.get(SUBCLS.get(o)) or BRASS
+        fn = f"{gid.replace('/', '-')}-{col[1:]}.svg"
+        fp = os.path.join(ICON_DIR, fn)
+        if not os.path.exists(fp):
+            open(fp, "w").write(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="64" fill="#1b1814"/>'
+                                f'<rect x="10" y="10" width="492" height="492" rx="56" fill="none" stroke="{col}" stroke-opacity=".55" stroke-width="12"/>'
+                                f'<g transform="translate(64 64) scale(.75)"><path fill="{col}" d="{ICONS["path"][gid]}"/></g></svg>')
+        return f"modules/{MOD}/icons/skills/{fn}"
+    return None
+
+GI = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "gi_icons.json")))
+TIERCOL = {"Starter": "#9aa3ad", "Technique": BRASS, "Mastery": "#d0573f"}
+
+def svg_file(tag, inner, col):
+    fn = f"{re.sub(r'[^a-z0-9]+', '-', tag.lower()).strip('-')}-{col[1:]}.svg"
+    fp = os.path.join(ICON_DIR, fn)
+    if not os.path.exists(fp):
+        inner = re.sub(r'fill="[^"]*"', "", inner)
+        open(fp, "w").write(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="64" fill="#1b1814"/>'
+                            f'<rect x="10" y="10" width="492" height="492" rx="56" fill="none" stroke="{col}" stroke-opacity=".55" stroke-width="12"/>'
+                            f'<g transform="translate(64 64) scale(.75)" fill="{col}">{inner}</g></svg>')
+    return f"modules/{MOD}/icons/skills/{fn}"
+
+def gi_for(key, flags, system):
+    kind, _, rest = (key or "").partition(":")
+    if kind == "u" and GI.get("c:" + rest): return svg_file("act-" + rest, GI["c:" + rest], BRASS)
+    if kind == "t":
+        fam, _, nm = rest.partition(":")
+        tier = re.search(r"\*(\w+)\*", system.get("description", {}).get("value", "") or "")
+        tier = next((t for t in TIERCOL if t in (system.get("description", {}).get("value", "") or "")[:200]), "Technique")
+        if GI.get("f:" + fam): return svg_file(f"fam-{fam}", GI["f:" + fam], TIERCOL[tier])
+    if kind == "r" and GI.get("t:race"): return svg_file("race", GI["t:race"], "#6fae5a")
+    if kind == "sec" and GI.get("k:x"): return svg_file("secret", GI["k:x"], "#a277cc")
+    if kind == "core" and GI.get("k:core"): return svg_file("core", GI["k:core"], ICCOL.get(rest, BRASS))
+    fam = (flags or {}).get("family")
+    if fam and GI.get("f:" + fam): return svg_file(f"fam-{fam}", GI["f:" + fam], BRASS)
+    if (flags or {}).get("focus") and GI.get("f:Foci (Resonance and Radiance)"): return svg_file("fam-foci", GI["f:Foci (Resonance and Radiance)"], "#5a8ee0")
+    if system.get("type", {}).get("value") == "shield" and GI.get("f:Shields"): return svg_file("fam-shields", GI["f:Shields"], BRASS)
+    return None
+
+ICON_HITS = [0, 0]
 def item(pack, name, type_, system, flags=None, img="icons/svg/book.svg", fold=None, sort=0, key=None):
+    if pack in ("wme-skills", "wme-items") and type_ not in ("Item",):
+        ic = (icon_for(key) if pack == "wme-skills" else None) or gi_for(key, flags, system)
+        ICON_HITS[0 if ic else 1] += 1
+        if ic: img = ic
     iid = did("item", pack, key or name, type_)
     doc = {"_id": iid, "_key": f"!items!{iid}", "name": name, "type": type_, "img": img, "system": system,
            "effects": [], "folder": fold, "sort": sort, "flags": {MOD: flags} if flags else {}, "ownership": {"default": 0}}
@@ -322,3 +394,4 @@ for pack, docs in PACKS.items():
     kinds = {}
     for doc in docs: kinds[doc.get("type", "journal")] = kinds.get(doc.get("type", "journal"), 0) + 1
     print(pack, len(docs), kinds)
+print("skill icons: matched", ICON_HITS[0], "default", ICON_HITS[1], "files", len(os.listdir(ICON_DIR)))

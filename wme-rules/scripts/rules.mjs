@@ -18,6 +18,14 @@ export async function card(actor, title, body, rolls = []) {
 
 /* ---------- Derived data (runs after dnd5e's own) ---------- */
 
+/** Luck: the panel's value if set, else a CHA score of 0–5 read as Luck itself, else 0. */
+export function luckOf(actor) {
+  const f = actor.getFlag(MOD, "luck");
+  if (f !== undefined && f !== null) return Math.clamp(Number(f) || 0, -5, 5);
+  const v = Number(actor._source.system?.abilities?.cha?.value ?? 10);
+  return v >= 0 && v <= 5 ? v : 0;
+}
+
 export function deriveWME(actor) {
   if (!["character", "npc"].includes(actor.type)) return;
   const s = actor.system;
@@ -27,6 +35,17 @@ export function deriveWME(actor) {
   const fat = Number(s.attributes?.exhaustion ?? 0);
   const shaken = Math.max(lvl("shaken"), lvl("frightened"));
   const W = actor.wme = { cond, fatigue: fat, shaken };
+
+  // Luck (CHA) runs −5 to +5 and is its own modifier
+  const cha = s.abilities?.cha;
+  if (cha) {
+    const L = luckOf(actor), d = L - (cha.mod ?? 0);
+    cha.mod = L;
+    if (cha.save && Number.isFinite(cha.save.value)) cha.save.value += d;
+    if (Number.isFinite(cha.attack)) cha.attack += d;
+    if (Number.isFinite(cha.dc)) cha.dc += d;
+    W.luck = L;
+  }
 
   // Armour (damage reduction)
   let armour = 0;
@@ -79,12 +98,16 @@ export function deriveWME(actor) {
     W.recovery = e.recovery ?? 0;
   }
 
-  // HP = 10 + CON × 2
+  // HP = 10 + CON × 2. dnd5e has already clamped hp.value to its own max (0 with no class),
+  // so start again from the stored value. A max typed on the sheet still wins.
   if (isPC(actor) && setting("autoHP") && s.attributes?.hp) {
     const hp = s.attributes.hp;
-    hp.max = 10 + con * 2 + Number(flag(actor, "hpBonus", 0));
-    hp.value = Math.min(hp.value, hp.max);
-    if (hp.max) hp.pct = Math.clamp(Math.round((hp.value / hp.max) * 100), 0, 100);
+    const src = actor._source.system?.attributes?.hp ?? {};
+    hp.max = (src.max ?? (10 + con * 2)) + Number(flag(actor, "hpBonus", 0));
+    hp.effectiveMax = Math.max(hp.max + (hp.tempmax ?? 0), 0);
+    hp.value = Math.clamp(Number(src.value ?? hp.value ?? 0), 0, hp.effectiveMax);
+    hp.damage = hp.effectiveMax - hp.value;
+    hp.pct = hp.effectiveMax ? Math.clamp(Math.round((hp.value / hp.effectiveMax) * 100), 0, 100) : 0;
   }
 
   // Build-up thresholds
