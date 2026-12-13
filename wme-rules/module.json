@@ -2,7 +2,7 @@
   "id": "wme-rules",
   "title": "Where Maps End: Rules for D&D 5e",
   "description": "Runs the Where Maps End rules on top of the dnd5e system: Exertion, Evasion, Armour, Fatigue, Boost, levelled conditions, build-up meters, Resonance/Radiance casting, and techniques that roll your equipped weapon's damage. Includes compendiums of weapons, armour, skills and rules.",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "authors": [
     {
       "name": "Ben"
@@ -50,6 +50,17 @@
       }
     },
     {
+      "name": "wme-goods",
+      "label": "WME Goods, Healing & Loot",
+      "path": "packs/wme-goods",
+      "type": "Item",
+      "system": "dnd5e",
+      "ownership": {
+        "PLAYER": "OBSERVER",
+        "ASSISTANT": "OWNER"
+      }
+    },
+    {
       "name": "wme-skills",
       "label": "WME Skills, Techniques & Traits",
       "path": "packs/wme-skills",
@@ -77,6 +88,7 @@
       "sorting": "m",
       "packs": [
         "wme-items",
+        "wme-goods",
         "wme-skills",
         "wme-rules-journal"
       ]

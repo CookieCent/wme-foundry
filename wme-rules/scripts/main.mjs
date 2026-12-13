@@ -19,6 +19,9 @@ Hooks.once("init", () => {
   const map = { ath: "str", itm: "str", acr: "dex", slt: "dex", ste: "dex", med: "dex", sur: "wis", prc: "int", inv: "int", ins: "int", per: "int", dec: "int", ani: "int" };
   for (const [k, ab] of Object.entries(map)) if (K[k]) K[k].ability = ab;
 
+  // WME items show up as their own source in dnd5e's Compendium Browser
+  if (CONFIG.DND5E.sourceBooks) CONFIG.DND5E.sourceBooks["WME 1.5"] = "Where Maps End 1.5";
+
   // Evasion = 10 + DEX + shield
   CONFIG.DND5E.armorClasses.wme = { label: "WME Evasion (10 + DEX + shield)", formula: "10 + @abilities.dex.mod", armored: false };
 

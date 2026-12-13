@@ -99,8 +99,19 @@ def gi_for(key, flags, system):
     return None
 
 ICON_HITS = [0, 0]
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from goods_icons import GEAR, POTION_CYCLE, HERBS, ROUGH, CUT
+CORE = set(json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "core_icons.json"))))
+def core(path):
+    p = path if path.endswith(".webp") else path + ".webp"
+    if p not in CORE: raise SystemExit(f"unknown core icon {p}")
+    return p
+SOURCE = {"book": "WME 1.5", "page": "", "custom": "", "license": "", "rules": "2024", "revision": 1}
+
 def item(pack, name, type_, system, flags=None, img="icons/svg/book.svg", fold=None, sort=0, key=None):
-    if pack in ("wme-skills", "wme-items") and type_ not in ("Item",):
+    if isinstance(system, dict) and type_ != "Item": system.setdefault("source", dict(SOURCE))
+    if pack in ("wme-items", "wme-goods") and name in GEAR: img = core(GEAR[name])
+    if pack in ("wme-skills", "wme-items") and type_ not in ("Item",) and not img.endswith(".webp"):
         ic = (icon_for(key) if pack == "wme-skills" else None) or gi_for(key, flags, system)
         ICON_HITS[0 if ic else 1] += 1
         if ic: img = ic
@@ -361,6 +372,96 @@ for r in W["races"]:
     for ft in r.get("feats", []):
         typ = ft.get("type", "Passive")
         node_item("wme-skills", f"r:{r['id']}:{ft['n']}", ft["n"], [typ], ft.get("e", ""), f"{r['n']} trait", f, ftype="race")
+
+# ---------------- Goods and loot (the Compendium's DM item catalogue) ----------------
+GOODS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "goods.json")))
+GOODS += [{"cat": "Adventuring gear", "n": "Backpack", "d": "Carries your gear.", "uses": 0},
+          {"cat": "Adventuring gear", "n": "Lantern", "d": "Burns Lantern oil: an hour of light per Use.", "uses": 0}]
+GROUP = {"Plants (Key Components)": "Herbs and plants", "Moon blooms": "Herbs and plants", "Deadly look-alikes": "Herbs and plants",
+         "Monster parts (Key Components)": "Monster parts", "Minerals and spices (Key Components)": "Minerals and spices",
+         "Bulk supplies": "Crafting materials", "Metals, scales and hides": "Crafting materials", "Rough stones": "Gems and stones", "Cut gems": "Gems and stones",
+         "Potions and reagents": "Healing and potions", "Field kits": "Healing and potions", "Food": "Food",
+         "Devices (Artificer)": "Devices", "Adventuring gear": "General goods", "Lore": "Loot and curios"}
+GSORT = ["Healing and potions", "General goods", "Food", "Devices", "Herbs and plants", "Monster parts", "Minerals and spices", "Crafting materials", "Gems and stones", "Loot and curios"]
+gfolders = {g: folder("wme-goods", g, sort=i) for i, g in enumerate(GSORT)}
+HEAL_RX = re.compile(r"[Hh]eals (\d+)d(\d+)(?: \+ (\d+))?")
+NAMED_HEAL = {"Medical supplies": (2, 6, "@skills.med.total + @abilities.con.mod"), "Field kit: Poultice": (2, 6, "@skills.med.total + @abilities.con.mod")}
+
+def heal_act(key, n, d, bonus, temp=False):
+    return activity(key, "heal", "Use", "quick",
+        consumption={"targets": [{"type": "itemUses", "target": "", "value": "1", "scaling": {"mode": "", "formula": ""}}], "scaling": {"allowed": False, "max": ""}, "spellSlot": True},
+        range={"units": "touch", "special": "", "override": False},
+        target={"affects": {"count": "1", "type": "creature", "choice": False, "special": ""}, "prompt": True, "override": False},
+        healing={"number": n, "denomination": d, "bonus": bonus, "types": ["temphp" if temp else "healing"],
+                 "custom": {"enabled": False, "formula": ""}, "scaling": {"mode": "", "number": None, "formula": ""}})
+
+def use_act(key):
+    return activity(key, "utility", "Use", "quick",
+        consumption={"targets": [{"type": "itemUses", "target": "", "value": "1", "scaling": {"mode": "", "formula": ""}}], "scaling": {"allowed": False, "max": ""}, "spellSlot": True})
+
+pc = 0
+for g in GOODS:
+    cat, nm, desc = g["cat"], g["n"], g.get("d", "")
+    grp = GROUP.get(cat, "Loot and curios")
+    key = f"good:{cat}:{nm}"
+    uses = g.get("uses")
+    body = md(f"*{cat}*\n\n{desc}")
+    base = {"description": {"value": body, "chat": ""}, "quantity": 1, "weight": {"value": 0, "units": "lb"},
+            "price": {"value": 0, "denomination": "gp"}, "identified": True, "properties": []}
+    # pick the icon
+    if nm in GEAR: img = GEAR[nm]
+    elif cat == "Potions and reagents":
+        img = ("icons/consumables/potions/potion-bottle-corked-labeled-red" if HEAL_RX.search(desc) or "Temporary HP" in desc else
+               "icons/consumables/potions/potion-jar-corked-labeled-poison-skull-green" if re.search(r"poison|venom|Lethal|Kiss", desc + nm, re.I) else
+               "icons/consumables/potions/" + POTION_CYCLE[pc % len(POTION_CYCLE)]); pc += 1
+    elif cat == "Moon blooms": img = "icons/commodities/flowers/lotus-pink"
+    elif cat in ("Plants (Key Components)", "Deadly look-alikes"):
+        img = HERBS[4] if re.search(r"cap|mushroom|fung|morel", nm, re.I) else HERBS[3] if re.search(r"berr", nm, re.I) else HERBS[sum(map(ord, nm)) % 3]
+    elif cat == "Monster parts (Key Components)":
+        low = nm.lower()
+        img = ("icons/skills/wounds/blood-drip-droplet-red" if "blood" in low or "ichor" in low else
+               "icons/commodities/claws/claw-bear-brown-grey" if "claw" in low or "talon" in low else
+               "icons/commodities/bones/tooth-spiked-brown" if "fang" in low or "tooth" in low else
+               "icons/commodities/bones/horn-curved-worn-brown" if "horn" in low else
+               "icons/commodities/biological/eye-red-pink" if "eye" in low else
+               "icons/commodities/biological/stinger-insect-brown" if "sting" in low or "venom" in low else
+               "icons/skills/wounds/anatomy-organ-heart-red" if "heart" in low else
+               "icons/commodities/materials/feather-white" if "feather" in low or "plume" in low else
+               "icons/commodities/biological/shell-tan" if "scale" in low or "shell" in low or "carapace" in low else
+               "icons/commodities/bones/skull-tusked-grey")
+    elif cat == "Minerals and spices (Key Components)":
+        img = "icons/commodities/materials/bowl-powder-gold" if re.search(r"dust|powder|salt|spice|pepper", nm, re.I) else "icons/commodities/stone/ore-pile-" + ["grey"[0:0] + "teal", "red", "green", "purple", "white"][sum(map(ord, nm)) % 5]
+    elif cat == "Metals, scales and hides":
+        low = nm.lower()
+        img = ("icons/commodities/leather/leather-buckle-steel-tan" if re.search(r"hide|leather|pelt|skin|fur", low) else
+               "icons/commodities/biological/shell-tan" if "scale" in low else
+               "icons/commodities/metal/ingot-gold" if "gold" in low else "icons/commodities/metal/ingot-stamped-silver" if "silver" in low or "mithril" in low else
+               "icons/commodities/metal/ingot-stamped-bronze" if "bronze" in low or "copper" in low or "brass" in low else
+               "icons/commodities/metal/ingot-iron" if "iron" in low else "icons/commodities/metal/ingot-steel")
+    elif cat == "Rough stones": img = "icons/commodities/gems/" + ROUGH[sum(map(ord, nm)) % len(ROUGH)]
+    elif cat == "Cut gems": img = "icons/commodities/gems/" + CUT[sum(map(ord, nm)) % len(CUT)]
+    elif cat == "Devices (Artificer)": img = "icons/commodities/tech/cog-steel"
+    else: img = "icons/containers/bags/sack-simple-leather-tan"
+    img = core(img)
+    # the dnd5e document
+    hm = HEAL_RX.search(desc)
+    if cat in ("Potions and reagents", "Field kits", "Food") or (cat == "Adventuring gear" and uses):
+        ctype = "potion" if cat == "Potions and reagents" else "food" if cat == "Food" else "ammo" if re.search(r"Arrows|bolts|stones|cartridges", nm) else "trinket"
+        n_uses = uses if uses else 1
+        acts = []
+        if nm in NAMED_HEAL: acts.append(heal_act(key, *NAMED_HEAL[nm]))
+        elif hm: acts.append(heal_act(key, int(hm.group(1)), int(hm.group(2)), hm.group(3) or ""))
+        elif "Temporary HP" in desc: acts.append(heal_act(key, 4, 6, "4", temp=True))
+        elif ctype != "ammo": acts.append(use_act(key))
+        sysd = dict(base, type={"value": ctype, "subtype": ""}, uses={"max": str(n_uses), "spent": 0, "recovery": [], "autoDestroy": ctype != "ammo"},
+                    activities={a["_id"]: a for a in acts}, rarity="", attunement="", equipped=False, container=None, magicalBonus=None)
+        item("wme-goods", nm, "consumable", sysd, None, img, gfolders[grp], key=key)
+    elif cat in ("Devices (Artificer)", "Adventuring gear"):
+        item("wme-goods", nm, "equipment", dict(base, type={"value": "trinket", "baseItem": ""}, equipped=False, armor={"value": None, "dex": None, "magicalBonus": None}),
+             {"durability": {"value": 3, "max": 3}} if cat == "Devices (Artificer)" else None, img, gfolders[grp], key=key)
+    else:
+        ltype = "gem" if cat == "Cut gems" else "resource" if cat == "Bulk supplies" else "treasure" if cat == "Lore" else "material"
+        item("wme-goods", nm, "loot", dict(base, type={"value": ltype, "subtype": ""}), None, img, gfolders[grp], key=key)
 
 # ---------------- Armour and a class item ----------------
 arf = folder("wme-items", "Armour")
