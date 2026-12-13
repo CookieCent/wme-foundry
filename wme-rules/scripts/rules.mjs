@@ -1,5 +1,5 @@
 // Core WME mechanics on top of dnd5e actors.
-import { MOD, AB, maxExertion, recovery, boostFormula, LEVELLED, METERS, FATIGUE, LEVEL_ICON } from "./config.mjs";
+import { MOD, AB, maxExertion, recovery, boostFormula, LEVELLED, METERS, FATIGUE, LEVEL_ICON, slotsFor } from "./config.mjs";
 
 const { DialogV2 } = foundry.applications.api;
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" };
@@ -87,7 +87,6 @@ export function deriveWME(actor) {
     p.label = "Exertion";
     let rec = recovery(end);
     if (fat >= 3) rec = Math.floor(rec / 2);
-    if (st.has("encumbered") || st.has("heavilyEncumbered")) rec -= 1;
     W.recovery = Math.max(0, rec);
     W.exertion = p;
     if (s.resources.secondary && !s.resources.secondary.label) s.resources.secondary.label = "Resonance";
@@ -96,6 +95,20 @@ export function deriveWME(actor) {
     const e = flag(actor, "exertion", { value: 0, max: 0, recovery: 0 });
     W.exertion = { value: e.value ?? 0, max: e.max ?? 0 };
     W.recovery = e.recovery ?? 0;
+  }
+
+  // Inventory slots replace dnd5e's weight-based encumbrance (characters only)
+  if (isPC(actor)) {
+    const sl = W.slots = slotsFor(actor);
+    const enc = s.attributes?.encumbrance;
+    if (enc) {
+      Object.assign(enc, { value: sl.used, max: sl.max, encumbered: sl.over, pct: sl.max ? Math.clamp((sl.used * 100) / sl.max, 0, 100) : 100,
+        thresholds: { encumbered: sl.max, heavilyEncumbered: sl.max, maximum: sl.max }, stops: { encumbered: 100, heavilyEncumbered: 100 } });
+    }
+    if (sl.over) {
+      W.recovery = Math.max(0, (W.recovery ?? 0) - 1);
+      if (mv && Number.isFinite(mv.walk)) mv.walk = Math.max(0, mv.walk - 5);
+    }
   }
 
   // HP = 10 + CON × 2. dnd5e has already clamped hp.value to its own max (0 with no class),

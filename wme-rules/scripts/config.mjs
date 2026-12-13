@@ -51,3 +51,52 @@ export const STATUSES = {
 // levelled condition -> its icon
 export const LEVEL_ICON = { shaken: "wmeshaken", frightened: "wmefrightened", exposed: "wmeexposed", winded: "wmewinded", bleeding: "wmebleeding", burning: "wmeburning" };
 export const status = (id, [name, icon]) => ({ id, _id: id.padEnd(16, "0").slice(0, 16), name, img: I(icon) });
+
+// Inventory slots: 10 base + STR bonus + worn containers (Core Rules: Equipment, Inventory and Durability)
+export const strSlots = s => (s >= 16 ? 8 : s >= 14 ? 6 : s >= 12 ? 4 : s >= 10 ? 2 : 0);
+const NO_SLOTS = new Set(["feat", "spell", "class", "subclass", "background", "race", "facility"]);
+
+/** Slots one of this item takes (before quantity). A number set on the item's WME box wins. */
+export function itemSlots(item) {
+  const f = item.flags?.[MOD]?.slots;
+  if (f !== undefined && f !== null && f !== "") return Number(f) || 0;
+  if (NO_SLOTS.has(item.type)) return 0;
+  const s = item.system ?? {}, t = s.type?.value ?? "";
+  const desc = s.description?.value ?? "";
+  const extra = (/\bBulky\b/.test(desc) ? 1 : 0) + (/\bWeighty\b/.test(desc) ? 1 : 0);
+  switch (item.type) {
+    case "weapon": {
+      const fam = item.flags?.[MOD]?.family;
+      let n = /\bMassive\b/.test(desc) ? 3 : /\bSuper Heavy\b/.test(desc) ? 2 : (fam === "Crossbows" && !/hand/i.test(item.name)) ? 2 : 1;
+      return Math.min(3, n + extra);
+    }
+    case "equipment":
+      if (["light", "medium", "heavy", "shield"].includes(t)) return Math.min(3, 2 + extra);
+      if (["clothing", "ring", "natural"].includes(t)) return 0;
+      return 1 + extra;
+    case "consumable": return ["potion", "scroll", "poison"].includes(t) ? 0 : 1;
+    case "loot": return t === "gem" ? 0 : 1;
+    case "container": return 0;
+    default: return 1;
+  }
+}
+
+/** Slots used and available for an actor. */
+export function slotsFor(actor) {
+  let used = 0, bonus = 0;
+  for (const i of actor.items) {
+    if (i.container) continue; // inside a dnd5e container
+    const q = Math.max(0, Number(i.system?.quantity ?? 1));
+    used += itemSlots(i) * (i.type === "weapon" || i.type === "equipment" ? Math.max(1, q) : q);
+    const c = Number(i.flags?.[MOD]?.containerSlots ?? 0);
+    if (c && (i.system?.equipped ?? true)) bonus += c;
+    if (i.type === "feat" && i.name === "Powerful Build") bonus += 4;
+    if (i.type === "feat" && i.name === "Little Pack") bonus -= 2;
+  }
+  // A worn quiver holds one bundle of 20 arrows or bolts in 0 slots
+  const quiver = actor.items.some(i => /quiver/i.test(i.name) && (i.system?.equipped ?? true));
+  if (quiver && actor.items.some(i => i.type === "consumable" && i.system?.type?.value === "ammo" && !i.container)) used = Math.max(0, used - 1);
+  const str = actor.system?.abilities?.str?.value ?? 10;
+  const max = Math.max(0, 10 + strSlots(str) + bonus + Number(actor.flags?.[MOD]?.slotBonus ?? 0));
+  return { used, max, over: used > max };
+}

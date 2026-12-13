@@ -75,3 +75,5 @@ _ROUGH = {"garnet": "gem-rough-cushion-red", "amethyst": "gem-rough-ball-purple"
           "opal": "pearl-rough-white", "emerald": "gem-rough-cushion-green", "diamond": "pearl-rough-white"}
 GEAR.update(_CUT)
 GEAR.update({"Rough " + k: _G + v for k, v in _ROUGH.items()})
+GEAR.update({"Belt pouch": "icons/containers/bags/pouch-leather-brown-green", "Satchel": "icons/containers/bags/case-leather-tan",
+             "Frame pack": "icons/containers/bags/pack-leather-strapped-tan", "Quiver": "icons/containers/ammunition/quiver-simple-brown"})

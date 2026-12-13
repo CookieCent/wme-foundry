@@ -12,7 +12,7 @@ Hooks.once("init", () => {
   S("automateTurns", "Automate turns", "Turn start: Exertion recovery (skipped after a Boost), Bleeding, Burning. Turn end: levelled conditions decay. Round end: build-up meters drain.");
   S("armour", "Armour reduces damage", "Incoming damage loses the target's Armour (minimum 1; force halves Armour).");
   S("autoHP", "HP = 10 + CON × 2", "Player character max HP comes from CON instead of class hit dice.");
-  S("dndTweaks", "WME rule settings for dnd5e", "On load: maximise critical dice, equidistant diagonals.");
+  S("dndTweaks", "WME rule settings for dnd5e", "On load: maximise critical dice, equidistant diagonals, and turn off dnd5e weight encumbrance (WME inventory slots replace it).");
 
   // Skills: WME's 13, on WME abilities (WIS = Endurance, CHA = Luck)
   const K = CONFIG.DND5E.skills;
@@ -66,6 +66,7 @@ Hooks.once("init", () => {
 
 Hooks.once("ready", async () => {
   if (gm() && game.settings.get(MOD, "dndTweaks")) {
+    try { if (game.settings.get("dnd5e", "encumbrance") !== "none") await game.settings.set("dnd5e", "encumbrance", "none"); } catch (e) { console.warn("WME |", e); }
     try { if (!game.settings.get("dnd5e", "criticalDamageMaxDice")) await game.settings.set("dnd5e", "criticalDamageMaxDice", true); } catch (e) { console.warn("WME |", e); }
     try {
       const eq = CONST.GRID_DIAGONALS?.EQUIDISTANT;

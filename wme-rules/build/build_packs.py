@@ -377,6 +377,16 @@ for r in W["races"]:
 GOODS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "goods.json")))
 GOODS += [{"cat": "Adventuring gear", "n": "Backpack", "d": "Carries your gear.", "uses": 0},
           {"cat": "Adventuring gear", "n": "Lantern", "d": "Burns Lantern oil: an hour of light per Use.", "uses": 0}]
+GOODS += [{"cat": "Adventuring gear", "n": "Belt pouch", "d": "Container: +1 slot while worn. Getting something out is free.", "uses": 0},
+          {"cat": "Adventuring gear", "n": "Satchel", "d": "Container: +2 slots while worn. Getting something out is a Quick Action.", "uses": 0},
+          {"cat": "Adventuring gear", "n": "Frame pack", "d": "Container: +6 slots while worn, and −5 ft Speed. Getting something out is a Quick Action. Only one back container counts.", "uses": 0},
+          {"cat": "Adventuring gear", "n": "Quiver", "d": "Holds 20 arrows or bolts in 0 slots. Drawing is free.", "uses": 0}]
+for _g in GOODS:
+    if _g["n"] == "Backpack": _g["d"] = "Container: +4 slots while worn. Getting something out is a Quick Action. Only one back container counts. Dropping it is free."
+CONTAINER = {"Backpack": 4, "Belt pouch": 1, "Satchel": 2, "Frame pack": 6, "Quiver": 0}
+SLOTS0 = {"Lock picks", "Tumbler picks", "Healer's splint", "Night goggles", "Foam bead", "Rune fragment", "Steel kerchief", "Alchemy pouch", "Cook's pouch"} | set(CONTAINER)
+SLOTS2 = {"Bedroll", "Crystal sentry", "Drift umbrella"}
+SLOTS3 = {"Cold box"}
 GROUP = {"Plants (Key Components)": "Herbs and plants", "Moon blooms": "Herbs and plants", "Deadly look-alikes": "Herbs and plants",
          "Monster parts (Key Components)": "Monster parts", "Minerals and spices (Key Components)": "Minerals and spices",
          "Bulk supplies": "Crafting materials", "Metals, scales and hides": "Crafting materials", "Rough stones": "Gems and stones", "Cut gems": "Gems and stones",
@@ -398,6 +408,14 @@ def heal_act(key, n, d, bonus, temp=False):
 def use_act(key):
     return activity(key, "utility", "Use", "quick",
         consumption={"targets": [{"type": "itemUses", "target": "", "value": "1", "scaling": {"mode": "", "formula": ""}}], "scaling": {"allowed": False, "max": ""}, "spellSlot": True})
+
+def slot_flags(cat, nm, base=None):
+    fl = dict(base or {})
+    if nm in CONTAINER: fl["containerSlots"] = CONTAINER[nm]
+    if nm in SLOTS0 or cat in ("Plants (Key Components)", "Moon blooms", "Deadly look-alikes", "Minerals and spices (Key Components)", "Rough stones", "Cut gems", "Field kits", "Potions and reagents"): fl["slots"] = 0
+    elif nm in SLOTS2: fl["slots"] = 2
+    elif nm in SLOTS3: fl["slots"] = 3
+    return fl or None
 
 pc = 0
 for g in GOODS:
@@ -455,13 +473,13 @@ for g in GOODS:
         elif ctype != "ammo": acts.append(use_act(key))
         sysd = dict(base, type={"value": ctype, "subtype": ""}, uses={"max": str(n_uses), "spent": 0, "recovery": [], "autoDestroy": ctype != "ammo"},
                     activities={a["_id"]: a for a in acts}, rarity="", attunement="", equipped=False, container=None, magicalBonus=None)
-        item("wme-goods", nm, "consumable", sysd, None, img, gfolders[grp], key=key)
+        item("wme-goods", nm, "consumable", sysd, slot_flags(cat, nm), img, gfolders[grp], key=key)
     elif cat in ("Devices (Artificer)", "Adventuring gear"):
         item("wme-goods", nm, "equipment", dict(base, type={"value": "trinket", "baseItem": ""}, equipped=False, armor={"value": None, "dex": None, "magicalBonus": None}),
-             {"durability": {"value": 3, "max": 3}} if cat == "Devices (Artificer)" else None, img, gfolders[grp], key=key)
+             slot_flags(cat, nm, {"durability": {"value": 3, "max": 3}} if cat == "Devices (Artificer)" else None), img, gfolders[grp], key=key)
     else:
         ltype = "gem" if cat == "Cut gems" else "resource" if cat == "Bulk supplies" else "treasure" if cat == "Lore" else "material"
-        item("wme-goods", nm, "loot", dict(base, type={"value": ltype, "subtype": ""}), None, img, gfolders[grp], key=key)
+        item("wme-goods", nm, "loot", dict(base, type={"value": ltype, "subtype": ""}), slot_flags(cat, nm), img, gfolders[grp], key=key)
 
 # ---------------- Relics: the three Dragon Gate keys and a blank relic sheet ----------------
 RD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "relics")

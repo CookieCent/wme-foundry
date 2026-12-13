@@ -1,5 +1,5 @@
 // WME panel injected into dnd5e actor sheets, and WME fields on item sheets.
-import { MOD, LEVELLED, METERS, FATIGUE, boostFormula } from "./config.mjs";
+import { MOD, LEVELLED, METERS, FATIGUE, boostFormula, itemSlots } from "./config.mjs";
 import { boost, askExertion, setLevel, addBuildup, setupData, esc } from "./rules.mjs";
 import { markDurability } from "./techniques.mjs";
 
@@ -31,7 +31,9 @@ export function injectActorPanel(app, html) {
     tile("Radiance", `${res.tertiary?.value ?? 0}<small>/${res.tertiary?.max ?? 0}</small>`, { key: 'data-wme="pool" data-k="tertiary"' }),
     tile("Armour", W.armour, { key: 'data-wme="armour"', sub: "reduces each hit", title: "Raise or lower the Armour bonus" }),
     tile("Luck", `${L > 0 ? "+" : ""}${L}`, { key: 'data-wme="luck"', sub: L > 0 ? `${L} Fortune / rest` : L < 0 ? `${-L} Misfortune / rest` : "no rerolls" }),
-    tile("Fatigue", W.fatigue, { d: false, sub: FATIGUE[W.fatigue] ?? "", cls: W.fatigue >= 3 ? "danger" : "" })
+    tile("Fatigue", W.fatigue, { d: false, sub: FATIGUE[W.fatigue] ?? "", cls: W.fatigue >= 3 ? "danger" : "" }),
+    tile("Slots", `${W.slots?.used ?? 0}<small>/${W.slots?.max ?? 0}</small>`, { key: 'data-wme="slots"', title: "Inventory slots used / available. +/− changes the bonus.",
+      sub: W.slots?.over ? "Encumbered: −5 ft, recovery −1" : "10 + STR + packs", cls: W.slots?.over ? "danger" : "" })
   ].join("") : `
     <div class="wme-tile"><span class="wme-label">Exertion</span><span class="wme-value"><input type="number" data-wme-flag="exertion.value" value="${W.exertion.value}"><small>/</small><input type="number" data-wme-flag="exertion.max" value="${W.exertion.max}"></span></div>
     <div class="wme-tile"><span class="wme-label">Armour</span><span class="wme-value"><input type="number" data-wme-flag="armour" value="${num(f.armour)}"></span><span class="wme-subtext">total ${W.armour}</span></div>
@@ -80,6 +82,7 @@ export function injectActorPanel(app, html) {
         const p = res[k]; return actor.update({ [`system.resources.${k}.value`]: Math.clamp(num(p?.value) + d, 0, num(p?.max) || 99) });
       }
       case "armour": return actor.setFlag(MOD, "armourBonus", num(f.armourBonus) + d);
+      case "slots": return actor.setFlag(MOD, "slotBonus", num(f.slotBonus) + d);
       case "luck": return actor.setFlag(MOD, "luck", Math.clamp(L + d, -5, 5));
       case "lvl": return setLevel(actor, k, num(W.cond[k]) + d);
       case "meter": return addBuildup(actor, k, d);
@@ -97,7 +100,7 @@ export function injectActorPanel(app, html) {
 
 export function injectItemFields(app, html) {
   const item = app.document;
-  if (!item?.isOwner || !["weapon", "equipment", "feat", "consumable"].includes(item.type)) return;
+  if (!item?.isOwner || !["weapon", "equipment", "feat", "consumable", "loot", "tool", "container"].includes(item.type)) return;
   const root = html instanceof HTMLElement ? html : html?.[0];
   if (!root) return;
   root.querySelector(".wme-item")?.remove();
@@ -108,7 +111,9 @@ export function injectItemFields(app, html) {
   const div = document.createElement("fieldset");
   div.className = "wme-item";
   div.innerHTML = `<legend>Where Maps End</legend>
-    ${item.type !== "weapon" ? `<label>Exertion <input type="number" data-f="exertion" value="${ex}"></label>` : `<span class="note">Exertion per attack is set on the weapon's activities (flags).</span>`}
+    ${item.type !== "feat" ? `<label title="Inventory slots each one takes. Empty = automatic.">Slots <input type="number" min="0" data-f="slots" value="${f.slots ?? ""}" placeholder="${itemSlots({ ...item, flags: { [MOD]: { ...f, slots: null } }, system: item.system, type: item.type, name: item.name })}"></label>` : ""}
+    ${item.type === "equipment" || item.type === "container" ? `<label title="Extra slots while worn (Backpack +4, Satchel +2, Belt pouch +1, Frame pack +6)">Container + <input type="number" min="0" data-f="containerSlots" value="${f.containerSlots ?? ""}"></label>` : ""}
+    ${["loot", "tool", "container"].includes(item.type) ? "" : item.type !== "weapon" ? `<label>Exertion <input type="number" data-f="exertion" value="${ex}"></label>` : `<span class="note">Exertion per attack is set on the weapon's activities (flags).</span>`}
     ${item.type === "feat" ? `<label>Resonance <input type="number" data-f="resonance" value="${f.resonance ?? ""}"></label><label>Radiance <input type="number" data-f="radiance" value="${f.radiance ?? ""}"></label>` : ""}
     ${gearish ? `<label>Durability <input type="number" data-f="durability.value" value="${dur.value}"> / <input type="number" data-f="durability.max" value="${dur.max}"></label>
       <label><input type="checkbox" data-f="fragile" ${f.fragile ? "checked" : ""}> Fragile</label>
