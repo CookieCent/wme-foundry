@@ -72,19 +72,19 @@ def feat(aid, name, text, img="icons/svg/book.svg", act="special"):
             "effects": [], "folder": None, "sort": 0, "flags": {}, "ownership": {"default": 0},
             "_stats": {"compendiumSource": None, "duplicateSource": None}}
 
-def enemy(name, base, img, fold, sort, hp, hp5, ev, arm, speed, attacks, feats, bio, size=None, fly=0, run=""):
+def enemy(name, base, img, fold, sort, hp, hp5, ev, arm, speed, attacks, feats, bio, size=None, fly=0, run="", climb=0, swim=0):
     b = copy.deepcopy(BASE[base])
     aid = did("enemy", name)
     s = b["system"]
     s["attributes"]["hp"].update({"value": hp, "max": hp, "formula": "", "temp": None, "tempmax": None})
     s["attributes"]["ac"] = {"flat": ev, "calc": "flat", "formula": ""}
     mv = s["attributes"]["movement"]
-    mv.update({"walk": speed, "fly": fly, "climb": 0, "swim": 0, "burrow": 0, "units": "ft"})
+    mv.update({"walk": speed, "fly": fly, "climb": climb, "swim": swim, "burrow": 0, "units": "ft"})
     if size: s["traits"]["size"] = size
     s.setdefault("source", {})
     s["source"] = {"book": "WME 1.5", "rules": "2024", "revision": 1, "custom": "", "license": ""}
     s["details"]["biography"] = {"value": md(
-        f"**HP {hp}** (5 players: {hp5}) · **Evasion {ev}** · **Armour {arm}** · **Speed {speed}**" + (f" (fly {fly})" if fly else "")
+        f"**HP {hp}** (5 players: {hp5}) · **Evasion {ev}** · **Armour {arm}** · **Speed {speed}**" + (f" (fly {fly})" if fly else "") + (f" (climb {climb})" if climb else "") + (f" (swim {swim})" if swim else "")
         + "\n\n" + bio + (("\n\n**How to run it:** " + run) if run else "")), "public": ""}
     items = [weapon(aid, *a) for a in attacks]
     items += [feat(aid, *f) for f in feats]
@@ -174,4 +174,55 @@ enemy("The Stopped Knight, keeper of the crypt", "Knight", "icons/equipment/ches
        ("Escape", "It never leaves the crypt. If they run, the doors close behind them.")],
       "L8, the crypt where Naziron's disc lay. An armoured warden frozen mid-swing for centuries. The party's arrival starts its time again.",
       run="Point the frozen swing at the door before they notice. Phase changes are the show: describe them, then change tactics.")
+
+# ---- Sewer (playbook sections 8 and 9)
+sew = folder("Sewer", 3)
+enemy("Rat swarm", "Swarm of Rats", "icons/creatures/mammals/rodent-rat-green", sew, 1, 30, 38, 11, 0, 30,
+      [("Bites", 5, 1, 6, 2, "piercing", "icons/creatures/mammals/rodent-rat-green", None, None, "Hits everyone in its square.")],
+      [("Swarm", "Fills a 10 ft square. Area damage hurts it double.")],
+      "Two of them. Fight 1, a warm-up you can skip.", climb=20, size="lg", run="Pour into the narrowest tunnel and make the party bunch up.")
+enemy("Smuggler", "Bandit", "icons/equipment/back/cloak-hooded-blue", sew, 2, 20, 25, 12, 1, 30,
+      [("Cudgel", 5, 1, 6, 2, "bludgeoning", "icons/weapons/clubs/club-banded-brown"),
+       ("Crossbow", 5, 1, 8, 2, "piercing", "icons/weapons/crossbows/crossbow-loaded-black", None, 60)],
+      [],
+      "The Tollroom, sewer area 6. Three of them with Hessa.", run="Crossbows first, cudgels when it's close. They follow Hessa: if she runs, they run.")
+enemy("Hessa Quay, smuggler sergeant", "Bandit Captain", "icons/equipment/head/hood-cloth-teal-gold", sew, 3, 42, 52, 13, 2, 30,
+      [("Hook-sword", 6, 1, 8, 3, "slashing", "icons/skills/melee/strike-blade-hooked-orange-blue")],
+      [("Trip (short turn)", "Prone: [[/save dex 13]].", "icons/svg/book.svg", "bonus"),
+       ("Hessa's terms", "She lets them pass for 20 SC, or for a promise that Rovan won't tell the city about the smugglers' tax-dodging. Persuasion DC 13 brings it to 10 SC. She knows Derren's name but not where he is."),
+       ("Runs", "If her people are losing, she runs for the Cart Ramp.")],
+      "The Tollroom, sewer area 6. Talk first.", run="Fights like a real duellist. Trip, then hit the one on the ground.")
+
+enemy("The Rat King", "Giant Rat", "icons/creatures/mammals/rodent-rat-green", sew, 4, 130, 165, 12, 1, 35,
+      [("Bites", 7, 1, 8, 3, "piercing", "icons/creatures/mammals/rodent-rat-green")],
+      [("Two turns a round", "**Lines at 87 and 43** (5 players: 110 and 55). Phase guard: one hit can't cross two lines, and crossing a line costs it its next short turn. DC 13."),
+       ("Phase 1: The Court", "Short turn: two **rat runts** squeeze out of the walls (at most 6 at once). *Gimmick:* while 3 or more runts are alive it takes **half damage**: the swarm shields it. **Solve:** kill the runts, or set its bedding on fire (Quick Action with a flame; the straw burns: [[/damage 2d6 fire]] to it and the runts). **Payoff:** it loses its next short turn and squeals; the runts scatter.", "icons/creatures/mammals/rodent-rat-green", "bonus"),
+       ("Phase 2: Tails Tear", "Three rats rip free and run. Speed 45. *Gimmick:* it dives into one of **three holes** in the walls and bites out of another (d8+3), then it's back in the walls; it can only be hit at a hole. **Solve:** block holes (Full Action with rubble, a shield or fire) or ready an attack at a hole. Two holes blocked and it has to come out."),
+       ("Phase 3: Swarm Over (finisher)", "Two bites each turn. Telegraphed: at the end of its turn it fixes on the PC with the **fewest allies next to them**. At the start of its next turn it piles on: [[/damage 3d8+3 piercing]] (max 18), Prone and Bleeding 2. **Stop it:** Stagger it, or drive it back with fire or bright light (Intimidation DC 13 with a flame in hand)."),
+       ("Escape", "It won't cross the running channel. Anyone who jumps into the water is safe from it."),
+       ("Loot", "Rat King hide (1 material), Rat King fang (2 materials), 10 silver from the maintenance crew. The nest: 5–15 silver, scraps of stolen goods, and one small item (s: Rovan's left boot, 3 SC hidden in the heel).")],
+      "Sewer area 12, the Nest. A knot of a dozen huge rats whose tails have grown together, as big as a pony, eyes shining in lamplight. Wears a crown of keys, rings and buttons. Optional: it stays in the Nest unless the Nest is raided.",
+      climb=20, size="lg", run="Fill the walls with squeaking first. Change tactics at each line and describe it.")
+enemy("Rat runt", "Rat", "icons/creatures/mammals/rodent-rat-green", sew, 5, 1, 1, 11, 0, 30,
+      [("Bite", 5, 1, 4, 1, "piercing", "icons/creatures/mammals/rodent-rat-green")],
+      [("One hit", "Any hit kills it.")],
+      "Comes out of the walls with the Rat King, two per short turn, at most 6 at once. Shields the King while 3+ are alive.", size="tiny")
+
+enemy("The Slime King", "Black Pudding", "icons/creatures/slimes/slime-giant-face-eyes", sew, 6, 150, 190, 8, 0, 15,
+      [("Lash", 7, 1, 8, 3, "bludgeoning", "icons/creatures/slimes/slime-movement-dripping-pseudopods-green", 15),
+       ("Lash (phase 3, twice)", 7, 1, 8, 4, "bludgeoning", "icons/creatures/slimes/slime-movement-dripping-pseudopods-green", 15)],
+      [("Two turns a round", "**Lines at 100 and 50** (5 players: 127 and 63). Phase guard: one hit can't cross two lines, and crossing a line costs it its next short turn. DC 13. **Fire does double damage.** Lightning heals it while the regulator still leaks."),
+       ("Engulf (phase 1, short turn)", "One creature standing in the water: [[/damage 1d6+3 acid]] and Restrained (Athletics DC 13 to break out; an ally can help).", "icons/magic/acid/dissolve-pool-bubbles", "bonus"),
+       ("Phase 1: Still Water", "*Gimmick:* while it touches the water it **heals 8 a round** and can't be seen until it attacks. **Solve:** drain the cistern (the Sluice Hall's third wheel; if they turned it earlier, this phase starts solved), or lure it onto the dry ledge. It goes for warmth: a torch, or Rovan. **Payoff:** it loses 15 HP (19 for 5 players) and its next short turn."),
+       ("Phase 2: Divide", "It splits into **three Slime blobs**, each with a third of its current HP (drag in 3 blobs and set their HP). Each blob: Lash d6+3. *Gimmick:* at the end of each round, blobs next to each other merge and heal 10. **Solve:** keep them apart (Shove, fire between them, or a blob dragged into the dry channel). Fire stops a blob rejoining. When two blobs are dead, the last becomes phase 3."),
+       ("Phase 3: Swallow (finisher)", "It rises as a wave. Telegraphed: it leans over the PC **nearest Rovan** at the end of its turn; at the start of its next it falls on them: [[/damage 3d8+3 bludgeoning]] (max 18), Restrained and Suffocating. **Stop it:** Stagger or Daze it, or burn it (any 10 fire damage in one hit makes it recoil)."),
+       ("Escape", "Slow on dry stone (Speed 15). The party can carry Rovan out if they leave the water."),
+       ("Loot", "Concentrated slime residue (1–2 materials), 10 silver from the crew, the section reopened. Rovan's blade, floating inside it, is his to take back (s: if he dies, it goes to whoever carries his body out).")],
+      "Sewer area 13, the Drowned Cistern. A cistern full of slime that has learned to be one thing. Clear as the water until it moves. Floating inside it, slowly turning: Rovan's own blade.",
+      swim=30, size="huge", run="The main sewer boss: it's between them and Rovan. Let them see the blade turning in the water before it moves.")
+enemy("Slime blob", "Ochre Jelly", "icons/creatures/slimes/slime-movement-dripping-pseudopods-green", sew, 7, 50, 63, 8, 0, 15,
+      [("Lash", 7, 1, 6, 3, "bludgeoning", "icons/creatures/slimes/slime-movement-dripping-pseudopods-green", 10)],
+      [("Merge", "At the end of each round, blobs next to each other merge and heal 10. Fire stops a blob rejoining. **Fire does double damage.**")],
+      "The Slime King's phase 2. Drag in three and set each one's HP to a third of the King's current HP.", size="med")
+
 print("ok", len(os.listdir(out)))
