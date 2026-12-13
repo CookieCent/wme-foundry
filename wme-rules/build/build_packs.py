@@ -463,6 +463,80 @@ for g in GOODS:
         ltype = "gem" if cat == "Cut gems" else "resource" if cat == "Bulk supplies" else "treasure" if cat == "Lore" else "material"
         item("wme-goods", nm, "loot", dict(base, type={"value": ltype, "subtype": ""}), None, img, gfolders[grp], key=key)
 
+# ---------------- Relics: the three Dragon Gate keys and a blank relic sheet ----------------
+RD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "relics")
+rtxt = lambda f: open(os.path.join(RD, f)).read()
+relf = folder("wme-items", "Relics", sort=-1)
+RELIC_RULES = ("**Relic rules (WME):** bonded to one bearer; anyone else takes −2 Accuracy with it. It doesn't count against the trait cap. "
+               "A smith can't repair it: it regains 1 Durability per kill. Growth: killing blows +1, a boss +3.")
+SLEEP = ("**Durability:** it can't be destroyed. At 0 it goes to sleep: it shrinks back into its raw object and loses its traits, signature and stage abilities "
+         "until it wakes (growth is kept). Use the WME box below to track Durability.")
+qs = next(d for d in PACKS["wme-items"] if d.get("name") == "Quarterstaff" and d.get("type") == "weapon")
+eye = json.loads(json.dumps(qs))
+eye_sys = eye["system"]
+eye_sys["description"]["value"] = md("*Relic · the Eye of the Dragon Gate · bearer: Naziron*\n\n"
+    "**Signature, Foresight:** once per fight, when initiative is rolled, point at one enemy: the DM tells you what it means to do on its first turn. Stage II: twice per fight. Stage III: also ask \"where will it go?\"\n\n"
+    + rtxt("eye.md") + "\n\n" + SLEEP + "\n\n" + RELIC_RULES + "\n\n" + rtxt("flashes.md"))
+eye_sys["equipped"] = False
+fore = activity("relic:eye:foresight", "utility", "Foresight", "special")
+eye_sys["activities"][fore["_id"]] = fore
+eflags = dict(eye.get("flags", {}).get(MOD, {}))
+eflags.update({"durability": {"value": 4, "max": 4}, "focus": "Resonance", "unstableFlaw": True,
+               "relic": {"key": "eye", "stage": 0, "growth": {"arcane": 0, "martial": 0}, "bearer": "Naziron"}})
+item("wme-items", "The Waiting Hour", "weapon", eye_sys, eflags, core("icons/weapons/staves/staff-simple-knotted"), relf, sort=1, key="relic:eye")
+
+def raw_key(name, keyname, img, txt, sort):
+    body = md(f"*Relic · the {keyname} of the Dragon Gate · raw, unbonded*\n\n"
+              "It does nothing while carried. To bond it, the bearer holds it through one flash and passes the check (INT or END, DC 12); "
+              "then it reshapes into a weapon that bearer already fights with. Make that weapon by dragging the matching WME weapon onto the bearer, "
+              "renaming it, and pasting this description in.\n\n" + txt + "\n\n" + SLEEP + "\n\n" + RELIC_RULES + "\n\n" + rtxt("together.md"))
+    item("wme-items", name, "loot", {"description": {"value": body, "chat": ""}, "quantity": 1, "weight": {"value": 1, "units": "lb"},
+         "price": {"value": 0, "denomination": "gp"}, "identified": True, "properties": [], "type": {"value": "treasure", "subtype": ""}},
+         {"relic": {"key": keyname.lower(), "stage": 0, "growth": {}, "bearer": ""}}, core(img), relf, sort=sort, key=f"relic:{keyname}")
+
+raw_key("The Ember Hour (warm stone)", "Heart", "icons/commodities/gems/pearl-fire-swirl", rtxt("heart.md"), 2)
+raw_key("The Devouring Hour (bronze fang)", "Mouth", "icons/creatures/abilities/fang-tooth-blood-red", rtxt("mouth.md"), 3)
+
+BLANK = """*Relic sheet: copy this item, rename it, and fill it in.*
+
+**Name:** · **Form:** (weapon type, hands, damage) · **Bearer:**
+
+**Origin:** where it came from, and what it wants.
+
+**Dormant form:** Flawed (0 slots). Trait: … · Flaw: … · Flaw: …
+
+**Signature (always on):** … Stage II: … Stage III: …
+
+**Growth paths** (each keeps its own Growth count; at each stage the bearer picks from the path fed most)
+
+| Path | Grows when |
+| --- | --- |
+| … | killing blow +1, boss +3, or … |
+| … | … |
+
+**Stages**
+
+| Stage | Growth | Choose one | What it costs |
+| --- | --- | --- | --- |
+| I | 3 | … **or** … | … |
+| II | 6 | … **or** … | … |
+| III | 10 | … **or** … | … |
+| IV: Awakened | a boss killing blow after III | it speaks; 3 Echo slots and a final ability built from what it fed on | … |
+
+**Why it's dangerous:** hunger, backfires that grow, a price at each stage.
+
+**Combat drawback:** …
+
+**Narrative drawback:** …
+
+**Echo:** what it leaves on the world around it.
+
+"""
+item("wme-items", "Relic sheet (blank)", "equipment", {"description": {"value": md(BLANK + SLEEP + "\n\n" + RELIC_RULES), "chat": ""}, "quantity": 1,
+     "weight": {"value": 0, "units": "lb"}, "price": {"value": 0, "denomination": "gp"}, "identified": True, "properties": [], "equipped": False,
+     "type": {"value": "trinket", "baseItem": ""}, "armor": {"value": None, "dex": None, "magicalBonus": None}},
+     {"durability": {"value": 3, "max": 3}, "relic": {"key": "", "stage": 0, "growth": {}, "bearer": ""}}, core("icons/sundries/scrolls/scroll-bound-sealed-black-orange"), relf, sort=4, key="relic:blank")
+
 # ---------------- Armour and a class item ----------------
 arf = folder("wme-items", "Armour")
 for nm, t, a, strq in [("Light armour", "light", 1, 0), ("Medium armour", "medium", 2, 10), ("Heavy armour", "heavy", 3, 12), ("Full plate", "heavy", 4, 14)]:
