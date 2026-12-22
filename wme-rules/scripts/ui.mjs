@@ -63,7 +63,7 @@ export function injectActorPanel(app, html) {
       <span class="wme-actions">
         ${setupNeeded ? `<button type="button" class="wme-btn warn" data-wme="setup" title="Evasion formula, spellcasting INT, resource labels"><i class="fa-solid fa-wrench"></i> Apply WME setup</button>` : ""}
         <button type="button" class="wme-btn" data-wme="spend" title="Spend Exertion for something not on the sheet"><i class="fa-solid fa-droplet"></i> Spend</button>
-        ${pc ? `<button type="button" class="wme-btn boost" data-wme="boost" title="+1 Quick Action this turn (can be a second attack with the same weapon). Costs ${boostFormula(boosts)} Exertion and skips your next recovery."><i class="fa-solid fa-bolt"></i> Boost <span class="wme-badge">${boostFormula(boosts)}</span></button>` : ""}
+        ${pc ? `<button type="button" class="wme-btn boost" data-wme="boost" title="+1 Quick Action this turn (can be a second attack with the same weapon, +1 Exertion). Costs ${boostFormula(boosts)} Exertion and skips your next recovery."><i class="fa-solid fa-bolt"></i> Boost <span class="wme-badge">${boostFormula(boosts)}</span></button>` : ""}
       </span>
     </header>
     <div class="wme-tiles">${tiles}</div>

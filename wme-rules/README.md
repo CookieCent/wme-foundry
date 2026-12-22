@@ -18,7 +18,7 @@ Foundry VTT v13 module for the **dnd5e** system (5.x; tested target 5.1.0 on cor
 - **Effect DCs**: class nodes and spells use 8 + the class's key ability + 2 (Wizard and Priest: INT; Fighter: the higher of STR and DEX). A weapon technique with a save (Hooking Sweep) offers the save after a hit.
 - **Immobilised** and **Frozen** end at the end of the creature's next turn.
 - **Longsword (Hand-and-a-Half)**: two-handed adds +1 damage (dnd5e's versatile). Other one-or-two-handed weapons keep the same die.
-- **Boost**: +1 Quick Action, which can be a second attack with a weapon you've already used this turn.
+- **Boost**: +1 Quick Action, which can be a second attack with a weapon you've already used this turn (+1 Exertion for that attack).
 
 ## Compendiums
 - **WME Weapons & Armour**: every weapon family with Quick and Full attack activities, foci, shields, armour, and a "WME Adventurer" class item (keeps proficiency at +2).

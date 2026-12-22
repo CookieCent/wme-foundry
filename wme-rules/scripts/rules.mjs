@@ -221,7 +221,7 @@ export async function boost(actor) {
   await actor.setFlag(MOD, "boostCount", n + 1);
   await actor.setFlag(MOD, "boosted", true);
   await actor.toggleStatusEffect("wmeboosted", { active: true });
-  await card(actor, `Boost #${n + 1} today`, `<p>+1 Quick Action this turn. It can be a second attack with a weapon you've already attacked with this turn. Exertion <b>${roll.total}</b> (${formula}).</p><p class="note">No Exertion recovery at the start of your next turn.</p>`, [roll]);
+  await card(actor, `Boost #${n + 1} today`, `<p>+1 Quick Action this turn. It can be a second attack with a weapon you've already attacked with this turn (that attack costs +1 Exertion). Exertion <b>${roll.total}</b> (${formula}).</p><p class="note">No Exertion recovery at the start of your next turn.</p>`, [roll]);
   await spendExertion(actor, roll.total, { action: false, label: "Boost" });
 }
 
