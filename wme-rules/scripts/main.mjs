@@ -1,7 +1,7 @@
 // Where Maps End rules for the dnd5e system (Foundry VTT v13, dnd5e 5.x).
 import { MOD, STATUSES, status } from "./config.mjs";
-import { deriveWME, armourHook, turnStart, turnEnd, roundEnd, onRest, setupData } from "./rules.mjs";
-import { patchActivities, onAttackRoll, markDurability } from "./techniques.mjs";
+import { deriveWME, armourHook, turnStart, turnEnd, roundEnd, onRest, setupData, onStatusAdded, isFighter } from "./rules.mjs";
+import { patchActivities, onAttackRoll, markDurability, migrateVersatile } from "./techniques.mjs";
 import { injectActorPanel, injectItemFields } from "./ui.mjs";
 import { addImportButton, importDialog } from "./importer.mjs";
 
@@ -12,6 +12,7 @@ Hooks.once("init", () => {
   S("automateTurns", "Automate turns", "Turn start: Exertion recovery (skipped after a Boost), Bleeding, Burning. Turn end: levelled conditions decay. Round end: build-up meters drain.");
   S("armour", "Armour reduces damage", "Incoming damage loses the target's Armour (minimum 1; force halves Armour).");
   S("autoHP", "HP = 10 + CON × 2", "Player character max HP comes from CON instead of class hit dice.");
+  S("autoSpeed", "Speed = 25 ft + END bonus", "Player character walking Speed comes from Endurance (12–15: +5 ft, 16+: +10 ft). Fatigue, encumbrance and conditions (Slowed halves; Immobilised, Frozen, Restrained set 0) apply on top.");
   S("dndTweaks", "WME rule settings for dnd5e", "On load: maximise critical dice, equidistant diagonals, and turn off dnd5e weight encumbrance (WME inventory slots replace it).");
 
   // Skills: WME's 13, on WME abilities (WIS = Endurance, CHA = Luck)
@@ -73,6 +74,7 @@ Hooks.once("ready", async () => {
       if (eq !== undefined && game.settings.get("core", "gridDiagonals") !== eq) await game.settings.set("core", "gridDiagonals", eq);
     } catch (e) { console.warn("WME |", e); }
   }
+  if (gm()) { try { await migrateVersatile(); } catch (e) { console.warn("WME | versatile", e); } }
   // Chat buttons
   document.addEventListener("click", async ev => {
     const b = ev.target.closest?.("[data-wme-btn]"); if (!b) return;
@@ -109,9 +111,23 @@ Hooks.on("preUpdateItem", (item, changed) => {
 Hooks.once("ready", () => { const m = game.modules.get(MOD); if (m) m.api = { importDialog }; });
 Hooks.on("renderItemSheetV2", injectItemFields);
 
-// Meters reset when a combat ends
+// Meters reset and Flow is lost when a combat ends
 Hooks.on("deleteCombat", async combat => {
   if (!gm()) return;
-  for (const c of combat.combatants) if (c.actor?.getFlag(MOD, "meters")) await c.actor.unsetFlag(MOD, "meters");
+  for (const c of combat.combatants) {
+    if (c.actor?.getFlag(MOD, "meters")) await c.actor.unsetFlag(MOD, "meters");
+    if (c.actor?.getFlag(MOD, "flow")) await c.actor.setFlag(MOD, "flow", 0);
+    if (c.actor?.getFlag(MOD, "lastStyle")) await c.actor.unsetFlag(MOD, "lastStyle");
+  }
 });
+// Flow State: start each combat with 2 Flow
+Hooks.on("combatStart", async combat => {
+  if (!gm()) return;
+  for (const c of combat.combatants) {
+    const a = c.actor;
+    if (a && isFighter(a) && a.items.some(i => i.name === "Flow State")) await a.setFlag(MOD, "flow", Math.max(2, Number(a.getFlag(MOD, "flow") ?? 0)));
+  }
+});
+// Immobilised / Frozen: start counting turn ends when put on
+Hooks.on("createActiveEffect", effect => { if (gm()) onStatusAdded(effect); });
 

@@ -32,6 +32,8 @@ export function injectActorPanel(app, html) {
     tile("Armour", W.armour, { key: 'data-wme="armour"', sub: "reduces each hit", title: "Raise or lower the Armour bonus" }),
     tile("Luck", `${L > 0 ? "+" : ""}${L}`, { key: 'data-wme="luck"', sub: L > 0 ? `${L} Fortune / rest` : L < 0 ? `${-L} Misfortune / rest` : "no rerolls" }),
     tile("Fatigue", W.fatigue, { d: false, sub: FATIGUE[W.fatigue] ?? "", cls: W.fatigue >= 3 ? "danger" : "" }),
+    tile("Speed", `${W.speed ?? "–"}<small> ft</small>`, { key: 'data-wme="speed"', sub: esc(W.speedWhy || "25 + END"), title: "Walking Speed. +/− changes the bonus (race, items)." }),
+    W.fighter ? tile("Flow", `${W.flow}<small>/3</small>`, { key: 'data-wme="flow"', sub: W.flow ? `crit ${W.crit}–20` : "crit 20", cls: W.flow >= 3 ? "good" : "", title: "Fighter Flow: +1 for a new Style. Lost when combat ends." }) : "",
     tile("Slots", `${W.slots?.used ?? 0}<small>/${W.slots?.max ?? 0}</small>`, { key: 'data-wme="slots"', title: "Inventory slots used / available. +/− changes the bonus.",
       sub: W.slots?.over ? "Encumbered: −5 ft, recovery −1" : "10 + STR + packs", cls: W.slots?.over ? "danger" : "" })
   ].join("") : `
@@ -39,7 +41,8 @@ export function injectActorPanel(app, html) {
     <div class="wme-tile"><span class="wme-label">Armour</span><span class="wme-value"><input type="number" data-wme-flag="armour" value="${num(f.armour)}"></span><span class="wme-subtext">total ${W.armour}</span></div>
     <div class="wme-tile"><span class="wme-label">Rank</span><span class="wme-value"><select data-wme-flag="rank">${["normal", "elite", "boss"].map(r => `<option ${f.rank === r ? "selected" : ""}>${r}</option>`).join("")}</select></span></div>
     <div class="wme-tile"><span class="wme-label">Threat</span><span class="wme-value"><input type="number" data-wme-flag="threat" value="${f.threat ?? 1}"></span></div>
-    ${tile("Fatigue", W.fatigue, { d: false, sub: FATIGUE[W.fatigue] ?? "" })}`;
+    ${tile("Fatigue", W.fatigue, { d: false, sub: FATIGUE[W.fatigue] ?? "" })}
+    ${tile("Speed", `${W.speed ?? "–"}<small> ft</small>`, { d: false, sub: esc(W.speedWhy || "") })}`;
 
   const levels = Object.entries(LEVELLED).map(([k, c]) => {
     const v = num(W.cond[k]);
@@ -60,7 +63,7 @@ export function injectActorPanel(app, html) {
       <span class="wme-actions">
         ${setupNeeded ? `<button type="button" class="wme-btn warn" data-wme="setup" title="Evasion formula, spellcasting INT, resource labels"><i class="fa-solid fa-wrench"></i> Apply WME setup</button>` : ""}
         <button type="button" class="wme-btn" data-wme="spend" title="Spend Exertion for something not on the sheet"><i class="fa-solid fa-droplet"></i> Spend</button>
-        ${pc ? `<button type="button" class="wme-btn boost" data-wme="boost" title="+1 Quick Action this turn. Costs ${boostFormula(boosts)} Exertion and skips your next recovery."><i class="fa-solid fa-bolt"></i> Boost <span class="wme-badge">${boostFormula(boosts)}</span></button>` : ""}
+        ${pc ? `<button type="button" class="wme-btn boost" data-wme="boost" title="+1 Quick Action this turn (can be a second attack with the same weapon). Costs ${boostFormula(boosts)} Exertion and skips your next recovery."><i class="fa-solid fa-bolt"></i> Boost <span class="wme-badge">${boostFormula(boosts)}</span></button>` : ""}
       </span>
     </header>
     <div class="wme-tiles">${tiles}</div>
@@ -83,6 +86,8 @@ export function injectActorPanel(app, html) {
       }
       case "armour": return actor.setFlag(MOD, "armourBonus", num(f.armourBonus) + d);
       case "slots": return actor.setFlag(MOD, "slotBonus", num(f.slotBonus) + d);
+      case "speed": return actor.setFlag(MOD, "speedBonus", num(f.speedBonus) + 5 * d);
+      case "flow": return actor.setFlag(MOD, "flow", Math.clamp(num(W.flow) + d, 0, 3));
       case "luck": return actor.setFlag(MOD, "luck", Math.clamp(L + d, -5, 5));
       case "lvl": return setLevel(actor, k, num(W.cond[k]) + d);
       case "meter": return addBuildup(actor, k, d);

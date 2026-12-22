@@ -46,13 +46,23 @@ export const STATUSES = {
   wmewet: ["Wet", "waterfall"], wmeoiled: ["Oiled", "tankard"], wmebreathless: ["Breathless", "silenced"],
   wmeadrenaline: ["Adrenaline", "upgrade"], wmetaunted: ["Taunted", "sword"], wmeunstable: ["Unstable", "lightning"],
   wmehallowed: ["Hallowed", "angel"], wmeprofaned: ["Profaned", "cancel"], wmeberserk: ["Berserk", "explosion"],
-  wmeboosted: ["Boosted", "upgrade"], wmesilenced: ["Silenced", "silenced"]
+  wmeboosted: ["Boosted", "upgrade"], wmesilenced: ["Silenced", "silenced"], wmeimmobilised: ["Immobilised", "net"]
 };
 // levelled condition -> its icon
 export const LEVEL_ICON = { shaken: "wmeshaken", frightened: "wmefrightened", exposed: "wmeexposed", winded: "wmewinded", bleeding: "wmebleeding", burning: "wmeburning" };
 export const status = (id, [name, icon]) => ({ id, _id: id.padEnd(16, "0").slice(0, 16), name, img: I(icon) });
 
 // Inventory slots: 10 base + STR bonus + worn containers (Core Rules: Equipment, Inventory and Durability)
+// Speed: 25 ft + Endurance bonus (12–15: +5 ft, 16+: +10 ft)
+export const endSpeed = s => (s >= 16 ? 10 : s >= 12 ? 5 : 0);
+// Conditions that set Speed to 0, and ones that halve it (round down to 5 ft)
+export const SPEED_ZERO = { wmeimmobilised: "Immobilised", wmefrozen: "Frozen", restrained: "Restrained", grappled: "Grappled", stunned: "Stunned",
+  paralyzed: "Paralysed", unconscious: "Unconscious", petrified: "Petrified", sleeping: "Asleep" };
+export const SPEED_HALF = { wmeslowed: "Slowed", wmechilled: "Chilled" };
+// Conditions that last until the end of the affected creature's next turn
+export const NEXT_TURN = ["wmeimmobilised", "wmefrozen"];
+export const MAX_FLOW = 3;
+
 export const strSlots = s => (s >= 16 ? 8 : s >= 14 ? 6 : s >= 12 ? 4 : s >= 10 ? 2 : 0);
 const NO_SLOTS = new Set(["feat", "spell", "class", "subclass", "background", "race", "facility"]);
 

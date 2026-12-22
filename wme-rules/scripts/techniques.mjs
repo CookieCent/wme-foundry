@@ -1,10 +1,81 @@
 // Using items: Exertion costs, Resonance/Radiance, Unstable and backfire,
 // and weapon techniques that carry the equipped weapon's damage.
 import { MOD } from "./config.mjs";
-import { card, esc, spendExertion } from "./rules.mjs";
+import { card, esc, spendExertion, setFlow } from "./rules.mjs";
 
 const { DialogV2 } = foundry.applications.api;
 const pendingCast = new Map(); // actorId -> { itemId, cost, risk, flaw, time }
+const bypass = new Set();       // activity ids to run without the WME wrapper (a technique's rider save)
+
+/* ---------- Effect DC fallback for items built before 0.4.7 ---------- */
+const CLASS_DC = { warrior: "8 + @abilities.str.mod + 2", fighter: "8 + max(@abilities.str.mod, @abilities.dex.mod) + 2",
+  ranger: "8 + @abilities.dex.mod + 2", rogue: "8 + @abilities.dex.mod + 2", wizard: "8 + @abilities.int.mod + 2", priest: "8 + @abilities.int.mod + 2" };
+function fixSaveDC(activity) {
+  const dc = activity.save?.dc; if (!dc || dc.calculation !== "spellcasting") return;
+  const m = /^(Warrior|Fighter|Ranger|Rogue|Wizard|Priest)\b/.exec(activity.item.system?.requirements ?? ""); if (!m) return;
+  const f = CLASS_DC[m[1].toLowerCase()];
+  try {
+    const v = Roll.safeEval(Roll.replaceFormulaData(f, activity.item.actor.getRollData()));
+    if (Number.isFinite(v)) { dc.value = v; dc.formula = f; }
+  } catch (e) { console.warn("WME | DC", e); }
+}
+
+/* ---------- Fighter Flow ---------- */
+const UNIVERSAL_STYLE = { Dash: "Mobility", Disengage: "Mobility", Parry: "Defence", Dodge: "Defence", Shove: "Control", Grapple: "Control", Trip: "Control", Disarm: "Control" };
+function styleOf(item, activity) {
+  const f = item.flags?.[MOD] ?? {};
+  if (f.style) return f.style;
+  const n = item.name ?? "";
+  for (const [k, v] of Object.entries(UNIVERSAL_STYLE)) if (new RegExp(`^${k}\\b`).test(n)) return v;
+  if (f.technique?.weapon) return /\b(Trip|Disarm|Hook|Sweep|Pin|Bind|Shove|Grapple|Entangle)\b/i.test(n) ? "Control" : "Assault";
+  if (item.type === "weapon" && activity?.type === "attack") return "Assault";
+  return null;
+}
+const inFight = actor => !!game.combat?.started && game.combat.combatants.some(c => c.actor === actor);
+
+/** Before the action: pay its Flow cost. Returns false if there isn't enough Flow. */
+async function flowBefore(actor, item) {
+  const W = actor.wme; if (!W?.fighter) return true;
+  const cost = Number(item.flags?.[MOD]?.flowCost ?? 0);
+  if (!cost) return true;
+  if (W.flow < cost) { ui.notifications.warn(`${item.name} needs ${cost} Flow (you have ${W.flow}).`); return false; }
+  await setFlow(actor, W.flow - cost);
+  return true;
+}
+/** After the action: +1 Flow for a new Style, or the node's own gain (Read the Opponent), whichever is more. At most 3. */
+async function flowAfter(actor, item, activity, { hit = false } = {}) {
+  const W = actor.wme; if (!W?.fighter || !inFight(actor)) return;
+  const f = item.flags?.[MOD] ?? {};
+  const style = styleOf(item, activity), last = actor.getFlag(MOD, "lastStyle");
+  const changed = style && style !== last ? 1 : 0;
+  const gain = Math.max(changed, Number(f.flowGain ?? 0), hit ? Number(f.flowGainOnHit ?? 0) : 0);
+  if (style) await actor.setFlag(MOD, "lastStyle", style);
+  if (!gain) return;
+  const before = actor.wme.flow, now = await setFlow(actor, before + gain), got = now - before;
+  const lines = [];
+  if (got) lines.push(`+${got} Flow → <b>${now}</b>${style ? ` (${style}${changed ? ", new Style" : ""})` : ""}. Weapon crits on <b>${20 - now}–20</b>.`);
+  if (gain > got && actor.items.some(i => i.name === "Overflow")) lines.push("Already at 3: <b>Overflow</b>, choose Exertion −2 or +1 Accuracy on your next attack this turn.");
+  else if (gain > got) lines.push("Already at 3 Flow.");
+  const key = `${game.combat.id}:${game.combat.round}:${game.combat.turn}`;
+  if (got && actor.items.some(i => i.name === "Precise Recovery") && actor.getFlag(MOD, "preciseTurn") !== key) {
+    await actor.setFlag(MOD, "preciseTurn", key);
+    const v = Number(actor.wme.exertion.value ?? 0);
+    if (v > 0) { if (actor.type === "character") await actor.update({ "system.resources.primary.value": v - 1 }); lines.push("Precise Recovery: Exertion −1."); }
+  }
+  if (lines.length) await card(actor, "Flow", `<p>${lines.join("<br>")}</p>`);
+}
+
+/** Hand-and-a-Half and other one-or-two-handed weapons: give old items a versatile damage part (same die; Longsword +1). */
+export async function migrateVersatile() {
+  const fix = async i => {
+    if (i.type !== "weapon" || !i.system.properties?.has?.("ver") || i.system.damage?.versatile?.number) return;
+    const b = i.system.damage.base; if (!b?.denomination) return;
+    const hh = /Hand-and-a-Half/.test(i.system.description?.value ?? "");
+    await i.update({ "system.damage.versatile": { number: b.number || 1, denomination: b.denomination, bonus: hh ? "1" : "", types: [...(b.types ?? [])] } });
+  };
+  for (const i of game.items) await fix(i);
+  for (const a of game.actors) for (const i of a.items) await fix(i);
+}
 
 function exertionFor(item, activity) {
   const e = item.getFlag(MOD, "exertion");
@@ -32,8 +103,10 @@ export function patchActivities() {
 async function wmeUse(orig, args) {
   const item = this.item, actor = item?.actor;
   const f = item?.flags?.[MOD] ?? {};
-  if (!actor || !item.isEmbedded) return orig.apply(this, args);
+  if (!actor || !item.isEmbedded || bypass.has(this.id)) return orig.apply(this, args);
+  if (this.type === "save") fixSaveDC(this);
   if (f.technique?.weapon) return techniqueFlow(this, f.technique);
+  if (!(await flowBefore(actor, item))) return null;
 
   // Spells: work out costs and the Unstable choice before casting
   let ctx = null;
@@ -53,6 +126,7 @@ async function wmeUse(orig, args) {
   const cost = exertionFor(item, this) + (ctx?.extraExertion ?? 0);
   if (cost) await spendExertion(actor, cost, { label: item.name });
   if (ctx) await afterCast(actor, item, this, ctx);
+  await flowAfter(actor, item, this);
   return res;
 }
 
@@ -164,10 +238,17 @@ async function techniqueFlow(activity, tech) {
   const item = activity.item, actor = item.actor;
   const weapon = await pickWeapon(actor, tech.families);
   if (!weapon) return null;
-  const atk = weapon.system.activities.find(a => a.type === "attack");
+  // Class nodes that "make a Full Action attack" use the weapon's Full Action attack (+1 die).
+  // Weapon-family techniques keep the Quick attack: their extra die is already counted in extraDice.
+  const atks = weapon.system.activities.filter(a => a.type === "attack");
+  const full = activity.activation?.type === "full" && !tech.fromFamily;
+  const atk = atks.find(a => (a.activation?.type === "full") === full) ?? atks[0];
   if (!atk) return ui.notifications.warn(`${weapon.name} has no attack.`);
+  if (!(await flowBefore(actor, item))) return null;
 
-  const cost = exertionFor(item, activity);
+  // "your weapon's Full Action Exertion" (Measured Cut): no cost on the node, so use the weapon's
+  const own = item.getFlag(MOD, "exertion");
+  const cost = own === undefined || own === null ? exertionFor(weapon, atk) : exertionFor(item, activity);
   const base = weapon.system.damage?.base;
   const die = base?.denomination ? `d${base.denomination}` : "";
   const notes = [];
@@ -180,16 +261,21 @@ async function techniqueFlow(activity, tech) {
       <p class="note">${[`Exertion ${cost}`, ...notes].join(" · ")}</p>${item.system.description?.value ?? ""}</div>`
   });
   if (cost) await spendExertion(actor, cost, { label: item.name });
-  if (tech.attack === false) return true;
+  if (tech.attack === false) { await flowAfter(actor, item, activity); return true; }
 
   const config = tech.accuracy ? { rolls: [{ parts: [String(tech.accuracy)] }] } : {};
   const rolls = await atk.rollAttack(config);
   const roll = rolls?.[0];
-  if (!roll || roll.isFumble || tech.damage === false) return true;
+  if (!roll || roll.isFumble) { await flowAfter(actor, item, activity); return true; }
   const targets = [...game.user.targets];
   const hit = roll.isCritical || !targets.length || targets.some(t => roll.total >= (t.actor?.system.attributes?.ac?.value ?? 10));
-  if (!hit) return true;
-  const extra = tech.extraDice && die ? [{ parts: [`${tech.extraDice}${die}`], options: { type: base.types?.first?.() ?? [...(base.types ?? [])][0], isCritical: roll.isCritical } }] : [];
-  await atk.rollDamage({ isCritical: roll.isCritical, rolls: extra }, {}, { data: { flags: { [MOD]: { pierce: tech.pierce || 0 } } } });
+  if (!hit || tech.damage === false) { await flowAfter(actor, item, activity, { hit }); return true; }
+  const crit = roll.isCritical || !!tech.autoCrit;
+  const extra = tech.extraDice && die ? [{ parts: [`${tech.extraDice}${die}`], options: { type: base.types?.first?.() ?? [...(base.types ?? [])][0], isCritical: crit } }] : [];
+  await atk.rollDamage({ isCritical: crit, rolls: extra }, {}, { data: { flags: { [MOD]: { pierce: tech.pierce || 0, ignoreArmour: !!tech.ignoreArmour } } } });
+  // a rider save on a hit (Hooking Sweep and the like)
+  const sv = item.system.activities?.find?.(a => a.type === "save");
+  if (sv) { fixSaveDC(sv); bypass.add(sv.id); try { await sv.use(); } finally { bypass.delete(sv.id); } }
+  await flowAfter(actor, item, activity, { hit: true });
   return true;
 }

@@ -1,5 +1,5 @@
 // Core WME mechanics on top of dnd5e actors.
-import { MOD, AB, maxExertion, recovery, boostFormula, LEVELLED, METERS, FATIGUE, LEVEL_ICON, slotsFor } from "./config.mjs";
+import { MOD, AB, maxExertion, recovery, boostFormula, LEVELLED, METERS, FATIGUE, LEVEL_ICON, slotsFor, endSpeed, SPEED_ZERO, SPEED_HALF, NEXT_TURN, MAX_FLOW } from "./config.mjs";
 
 const { DialogV2 } = foundry.applications.api;
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" };
@@ -75,9 +75,17 @@ export function deriveWME(actor) {
     add(s.bonuses.abilities, "save", shaken);
   }
 
-  // Speed: −5 ft from Fatigue 1 (dnd5e's own exhaustion reduction is turned off)
+  // Speed: characters walk 25 ft + END bonus (+ the panel's bonus); −5 ft from Fatigue 1
+  // (dnd5e's own exhaustion reduction is turned off). Conditions come last, after encumbrance.
   const mv = s.attributes?.movement;
-  if (mv && fat >= 1 && Number.isFinite(mv.walk)) mv.walk = Math.max(0, mv.walk - 5);
+  const why = [];
+  if (mv && isPC(actor) && setting("autoSpeed")) {
+    const endB = endSpeed(s.abilities?.[AB.end]?.value ?? 10), bonus = Number(flag(actor, "speedBonus", 0));
+    mv.walk = 25 + endB + bonus;
+    if (endB) why.push(`END +${endB}`);
+    if (bonus) why.push(`bonus ${bonus > 0 ? "+" : ""}${bonus}`);
+  }
+  if (mv && fat >= 1 && Number.isFinite(mv.walk)) { mv.walk = Math.max(0, mv.walk - 5); why.push("Fatigue −5"); }
 
   // Exertion pool (characters: resources.primary)
   const con = s.abilities?.con?.value ?? 10, end = s.abilities?.[AB.end]?.value ?? 10;
@@ -107,8 +115,24 @@ export function deriveWME(actor) {
     }
     if (sl.over) {
       W.recovery = Math.max(0, (W.recovery ?? 0) - 1);
-      if (mv && Number.isFinite(mv.walk)) mv.walk = Math.max(0, mv.walk - 5);
+      if (mv && Number.isFinite(mv.walk)) { mv.walk = Math.max(0, mv.walk - 5); why.push("encumbered −5"); }
     }
+  }
+  if (mv && Number.isFinite(mv.walk)) {
+    const zero = Object.keys(SPEED_ZERO).find(k => st.has(k)), half = Object.keys(SPEED_HALF).find(k => st.has(k));
+    if (zero) { mv.walk = 0; why.push(`${SPEED_ZERO[zero]}: 0`); }
+    else if (half) { mv.walk = Math.floor(mv.walk / 2 / 5) * 5; why.push(`${SPEED_HALF[half]}: halved`); }
+    W.speed = mv.walk; W.speedWhy = why.join(", ");
+  }
+
+  // Fighter Flow (0–3): weapon attacks crit on (20 − Flow)–20
+  W.fighter = isFighter(actor);
+  W.flow = Math.clamp(Number(flag(actor, "flow", 0)) || 0, 0, MAX_FLOW);
+  if (W.fighter) {
+    const base = Number(actor._source.flags?.dnd5e?.weaponCriticalThreshold) || 20;
+    actor.flags.dnd5e ??= {};
+    if (W.flow) actor.flags.dnd5e.weaponCriticalThreshold = Math.min(base, 20 - W.flow);
+    W.crit = Math.min(base, 20 - W.flow);
   }
 
   // HP = 10 + CON × 2. dnd5e has already clamped hp.value to its own max (0 with no class),
@@ -133,6 +157,24 @@ export function deriveWME(actor) {
     const cur = meters[k] ?? {};
     W.meters[k] = { value: cur.value ?? 0, last: cur.last ?? -1, bumps: cur.bumps ?? 0, max: Math.max(1, 5 + mod + rankAdd + 2 * (cur.bumps ?? 0)) };
   }
+}
+
+/** A Fighter: a dnd5e "fighter" class item, a Fighter node, or the Flow flag already in use. */
+export function isFighter(actor) {
+  if (!isPC(actor)) return false;
+  for (const i of actor.items) {
+    if (i.type === "class" && i.system.identifier === "fighter") return true;
+    if (i.type === "feat" && /^Fighter\b/.test(i.system?.requirements ?? "")) return true;
+  }
+  return actor.getFlag(MOD, "flow") !== undefined;
+}
+
+/* ---------- Flow ---------- */
+
+export async function setFlow(actor, v, why = "") {
+  const old = actor.wme?.flow ?? 0, n = Math.clamp(v, 0, MAX_FLOW);
+  if (n !== old) await actor.setFlag(MOD, "flow", n);
+  return n;
 }
 
 /* ---------- Exertion ---------- */
@@ -179,7 +221,7 @@ export async function boost(actor) {
   await actor.setFlag(MOD, "boostCount", n + 1);
   await actor.setFlag(MOD, "boosted", true);
   await actor.toggleStatusEffect("wmeboosted", { active: true });
-  await card(actor, `Boost #${n + 1} today`, `<p>+1 Quick Action this turn. Exertion <b>${roll.total}</b> (${formula}).</p><p class="note">No Exertion recovery at the start of your next turn.</p>`, [roll]);
+  await card(actor, `Boost #${n + 1} today`, `<p>+1 Quick Action this turn. It can be a second attack with a weapon you've already attacked with this turn. Exertion <b>${roll.total}</b> (${formula}).</p><p class="note">No Exertion recovery at the start of your next turn.</p>`, [roll]);
   await spendExertion(actor, roll.total, { action: false, label: "Boost" });
 }
 
@@ -267,6 +309,25 @@ export async function turnStart(actor) {
 export async function turnEnd(actor) {
   const cond = actor.wme?.cond ?? {};
   for (const [k, c] of Object.entries(LEVELLED)) if (c.decay && cond[k] > 0) await setLevel(actor, k, cond[k] - 1);
+  // Immobilised and Frozen: gone at the end of the creature's next turn
+  const until = flag(actor, "until", {});
+  for (const id of NEXT_TURN) {
+    if (!actor.statuses.has(id)) continue;
+    const left = Number(until[id] ?? 1) - 1;
+    if (left <= 0) { await actor.toggleStatusEffect(id, { active: false }); await actor.unsetFlag(MOD, `until.${id}`); }
+    else await actor.setFlag(MOD, `until.${id}`, left);
+  }
+}
+
+/** When Immobilised/Frozen is put on during a combat, count the turn ends it lasts:
+ *  put on during its own turn, it lasts through its next one (2 turn ends); otherwise 1. */
+export async function onStatusAdded(effect) {
+  const actor = effect.parent; if (!(actor instanceof Actor)) return;
+  for (const id of NEXT_TURN) {
+    if (!effect.statuses?.has(id)) continue;
+    const own = game.combat?.started && game.combat.combatant?.actor === actor;
+    await actor.setFlag(MOD, `until.${id}`, own ? 2 : 1);
+  }
 }
 
 export async function roundEnd(actor, round) {
@@ -288,6 +349,7 @@ export async function onRest(actor, result, config) {
   if (long) {
     await actor.setFlag(MOD, "boostCount", 0);
     await actor.setFlag(MOD, "boosted", false);
+    if (actor.wme.flow) await actor.setFlag(MOD, "flow", 0);
     if (res?.max) upd["system.resources.secondary.value"] = res.max;
     const rad = actor.system.resources?.tertiary;
     if (rad?.max) upd["system.resources.tertiary.value"] = rad.max;

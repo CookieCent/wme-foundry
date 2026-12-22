@@ -174,33 +174,64 @@ def find_damage(txt):
     if m and m.group(3) in DTYPES: return part(int(m.group(1)), int(m.group(2)), [m.group(3)])
     return None
 
-WEAPON_RX = re.compile(r"[Mm]ake (a|one|an) (basic )?(weapon|melee|ranged) attack|\bweapon attack\b|^Attack\b|[Mm]ake an attack|^Make a basic", re.M)
+WEAPON_RX = re.compile(r"[Mm]ake (a|one|an) (basic )?(weapon|melee|ranged) attack|\bweapon attack\b|^Attack\b|[Mm]ake an attack|^Make a basic|[Mm]ake a (?:Full|Quick) Action attack", re.M)
 
-def node_item(pack, key, name, parts, txt, req, fold, ftype="class", families=None, img="icons/svg/book.svg"):
+# Effect DC = 8 + the class's key ability modifier + 2 (Fighter: STR or DEX, whichever is higher)
+CLASS_DC = {"warrior": "8 + @abilities.str.mod + 2", "fighter": "8 + max(@abilities.str.mod, @abilities.dex.mod) + 2",
+            "ranger": "8 + @abilities.dex.mod + 2", "rogue": "8 + @abilities.dex.mod + 2",
+            "wizard": "8 + @abilities.int.mod + 2", "priest": "8 + @abilities.int.mod + 2"}
+ABW = r"(STR|DEX|CON|END|INT|LUK|Luck|Strength|Dexterity|Constitution|Endurance|Intelligence)"
+SAVE_RX = re.compile(rf"(?:makes? an? |\(){ABW}(?: or {ABW})? save")
+STYLES = ("Assault", "Defence", "Mobility", "Control")
+
+def node_item(pack, key, name, parts, txt, req, fold, ftype="class", families=None, img="icons/svg/book.svg", cls=None):
     act, ex, res, rad = parse_parts(parts or [])
     t = clean(txt)
     flags = {}
     if ex: flags["exertion"] = ex
     if res: flags["resonance"] = res
     if rad: flags["radiance"] = rad
+    # Fighter Flow: the node's Style, its Flow cost, and Flow it gives when used
+    for p in parts or []:
+        c = clean(p)
+        if c in STYLES: flags["style"] = c
+        m = re.match(r"^(\d+) Flow", c)
+        if m: flags["flowCost"] = int(m.group(1))
+    if act is not None:
+        for sen in re.split(r"(?<=[.!?])\s+", t):
+            g = re.search(r"\byou gain (\d+) Flow\b", sen)
+            if not g: continue
+            if re.match(r"(On a hit|If |When )", sen.strip()): flags["flowGainOnHit"] = int(g.group(1))
+            else: flags["flowGain"] = int(g.group(1))
     acts = []
     if act is not None:
         dmg = find_damage(t)
-        save = re.search(r"makes? an? (STR|DEX|CON|END|INT|LUK|Strength|Dexterity|Constitution|Endurance|Intelligence|Luck) sav", t)
+        save = SAVE_RX.search(t)
         if "spell attack" in t:
             kind = "melee" if re.search(r"melee spell attack|touch", t) else "ranged"
             acts.append(activity(key, "attack", "Cast", act, attack=attack_block(kind, "spell"),
                                  damage={"critical": {"bonus": ""}, "includeBase": False, "parts": [dmg] if dmg else []}))
-        elif save:
+        elif save and not WEAPON_RX.search(t):
             half = bool(re.search(r"half (as much )?damage|half on a success|halves", t))
-            acts.append(activity(key, "save", "Use", act, save={"ability": [ABMAP[save.group(1)]], "dc": {"calculation": "spellcasting", "formula": ""}},
+            abil = [ABMAP[x] for x in save.groups() if x]
+            dcf = "8 + @abilities.cha.mod + 2" if "Hex DC" in t or "Luck save" in t else CLASS_DC.get(cls)
+            dc = {"calculation": "", "formula": dcf} if dcf else {"calculation": "spellcasting", "formula": ""}
+            acts.append(activity(key, "save", "Use", act, save={"ability": abil, "dc": dc},
                                  damage={"onSave": "half" if half else "none", "parts": [dmg] if dmg else []}))
         else:
             if WEAPON_RX.search(t):
                 extra = sum(int(x) for x in re.findall(r"\+(\d) (?:weapon )?damage dic?e", t))
-                pm = re.search(r"ignores? (\d) Armour", t)
-                flags["technique"] = {"weapon": True, "extraDice": extra, "pierce": int(pm.group(1)) if pm else 0, "families": families or []}
+                pm = re.search(r"(?:ignores? (\d) Armour|Pierce (\d))", t)
+                flags["technique"] = {"weapon": True, "extraDice": extra, "pierce": int(next(x for x in pm.groups() if x)) if pm else 0, "families": families or []}
+                if "ignores Armour entirely" in t: flags["technique"]["ignoreArmour"] = True
+                if re.search(r"[Ii]f it hits, it's a Critical Hit", t): flags["technique"]["autoCrit"] = True
             acts.append(activity(key, "utility", "Use", act))
+            if save and WEAPON_RX.search(t):
+                # weapon technique with a rider save: the save is offered after a hit
+                abil = [ABMAP[x] for x in save.groups() if x]
+                dcf = CLASS_DC.get(cls)
+                dc = {"calculation": "", "formula": dcf} if dcf else {"calculation": "spellcasting", "formula": ""}
+                acts.append(activity(key, "save", "Save", act, save={"ability": abil, "dc": dc}, damage={"onSave": "none", "parts": []}))
     sub = " · ".join(clean(p) for p in (parts or []))
     desc = (f"<p><em>{sub}</em></p>" if sub else "") + md(txt)
     return item(pack, name, "feat", feat_system(desc, req, ftype, acts), flags or None, img=img, fold=fold, key=key)
@@ -288,7 +319,7 @@ for fam in W["families"]:
                 "description": {"value": desc, "chat": ""}, "quantity": 1, "weight": {"value": 3, "units": "lb"},
                 "price": {"value": 0, "denomination": "gp"}, "equipped": False, "proficient": 1, "identified": True,
                 "type": {"value": "martialR" if ranged else "martialM", "baseItem": ""},
-                "damage": {"base": part(1, die, types)}, "properties": props, "range": rng,
+                "damage": {"base": part(1, die, types), **({"versatile": part(1, die, types, "1" if "Hand-and-a-Half" in sig else "")} if "ver" in props else {})}, "properties": props, "range": rng,
                 "activities": {qa["_id"]: qa, fa["_id"]: fa}}, flags, img, wf, key=f"{name}:{wname}")
 
     # techniques
@@ -312,7 +343,7 @@ for fam in W["families"]:
             if weaponish:
                 extra = (1 if fname in e else 0) + sum(int(x) for x in re.findall(r"\+(\d) (?:weapon )?damage dic?e", e))
                 pm = re.search(r"ignores? (\d) Armour", e)
-                flags["technique"] = {"weapon": True, "extraDice": extra, "pierce": int(pm.group(1)) if pm else 0, "families": [name]}
+                flags["technique"] = {"weapon": True, "extraDice": extra, "pierce": int(pm.group(1)) if pm else 0, "families": [name], "fromFamily": True}
             acts.append(activity(key, "utility", nm, act))
         desc = md(f"*{name} {tier}* · {ttype} · Exertion {tex}\n\n{eff}")
         item("wme-skills", nm, "feat", feat_system(desc, f"{name} ({tier})", "feat", acts), flags, img, tf, key=key)
@@ -337,7 +368,7 @@ for c in W["classes"]:
         item("wme-skills", c["extra"]["n"], "feat", feat_system(md(c["extra"].get("md", "")), f"{c['n']} core feature"), None, "icons/svg/aura.svg", f, key=f"core:{c['id']}")
     for n in c["nodes"]:
         if "parts" not in n: continue
-        node_item("wme-skills", f"c:{c['id']}:{n['n']}", n["n"], n["parts"], n.get("txt", ""), f"{c['n']} {TIERN[n.get('tier', 1)]}", f, families=CLASS_FAMS.get(c["id"]))
+        node_item("wme-skills", f"c:{c['id']}:{n['n']}", n["n"], n["parts"], n.get("txt", ""), f"{c['n']} {TIERN[n.get('tier', 1)]}", f, families=CLASS_FAMS.get(c["id"]), cls=c["id"])
     for a in c.get("ach", []):
         desc = md(f"**Goal:** {a.get('goal','')}\n\n**Conditions:** {a.get('cond','')}\n\n**Unlocks:** {a.get('unlock','')}")
         item("wme-skills", a["title"], "feat", feat_system(desc, f"{c['n']} achievement ({TIERN[a.get('tier',1)]})"), None, "icons/svg/upgrade.svg", f, key=f"ach:{c['id']}:{a['title']}")
@@ -360,7 +391,7 @@ for s in W["subs"]:
     item("wme-skills", f"{s['n']} (subclass overview)", "feat", feat_system(over, f"Subclass: {s.get('req','')}", "class"), None, "icons/svg/book.svg", f, key=f"sub:{s['id']}")
     for n in s.get("nodes", []):
         if "parts" not in n: continue
-        node_item("wme-skills", f"s:{s['id']}:{n['n']}", n["n"], n["parts"], n.get("txt", ""), f"{s['n']} {STIER[min(3, n.get('tier', 1))]}", f)
+        node_item("wme-skills", f"s:{s['id']}:{n['n']}", n["n"], n["parts"], n.get("txt", ""), f"{s['n']} {STIER[min(3, n.get('tier', 1))]}", f, cls=SUBCLS.get(s["id"]))
     for a in s.get("secrets", []):
         desc = md(f"**How:** {a.get('how','')}\n\n**Gives:** {a.get('gives','')}")
         item("wme-skills", a["title"], "feat", feat_system(desc, f"{s['n']} secret ({STIER[min(3, a.get('tier', 1))]})"), None, "icons/svg/mystery-man.svg", f, key=f"sec:{s['id']}:{a['title']}")

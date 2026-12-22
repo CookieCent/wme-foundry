@@ -25,6 +25,7 @@
 .wme-panel .wme-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 6px; }
 .wme-panel .wme-tile { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 4px 4px; border-radius: 6px; background: var(--wme-tile); border: 1px solid transparent; text-align: center; min-width: 0; }
 .wme-panel .wme-tile.danger { border-color: var(--wme-red); }
+.wme-panel .wme-tile.good { border-color: #3a8a5a; }
 .wme-panel .wme-label { font-size: 10px; font-weight: bold; text-transform: uppercase; letter-spacing: .06em; opacity: .75; }
 .wme-panel .wme-value { display: flex; align-items: center; gap: 5px; font-size: 18px; line-height: 22px; }
 .wme-panel .wme-value b { font-weight: bold; }
